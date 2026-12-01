@@ -12,7 +12,7 @@ import type {
   SetStateAction,
 } from "react";
 import {
-  createExtrudedStl,
+
   type Point,
   type ProfileAnchors,
   type ToolGeometryValidation,
@@ -44,7 +44,7 @@ import {
   copyDiagnosticsSnapshot,
   downloadDiagnosticsSnapshot,
 } from "./diagnostics-workflow";
-import { prepareStlExport } from "./export-workflow";
+import { exportRibOutline } from "../lib/rib-tool-geometry";
 import {
   findFirstImageFile,
   prepareImageUpload,
@@ -88,7 +88,6 @@ type UsePageHandlersOptions = {
   markerConfirmed: boolean;
   markerPlacementMode: boolean;
   printFriendliness: number;
-  profileImageSize: { width: number; height: number } | null;
   promptPoint: Point | null;
   referenceBounds: { minY: number; maxY: number } | null;
   resetAnchorWorkflow: () => void;
@@ -108,7 +107,6 @@ type UsePageHandlersOptions = {
   setPromptPoint: Dispatch<SetStateAction<Point | null>>;
   setStatus: Dispatch<SetStateAction<string>>;
   setWorkProfileSide: Dispatch<SetStateAction<WorkProfileSide>>;
-  shapeBoost: number;
   sourceRaster: RasterSource | null;
   status: string;
   thicknessMm: number;
@@ -147,7 +145,6 @@ export const usePageHandlers = ({
   markerConfirmed,
   markerPlacementMode,
   printFriendliness,
-  profileImageSize,
   promptPoint,
   referenceBounds,
   resetAnchorWorkflow,
@@ -167,7 +164,6 @@ export const usePageHandlers = ({
   setPromptPoint,
   setStatus,
   setWorkProfileSide,
-  shapeBoost,
   sourceRaster,
   status,
   thicknessMm,
@@ -424,42 +420,19 @@ export const usePageHandlers = ({
   };
 
   const handleDownload = () => {
-    const preparedExport = prepareStlExport({
-      currentAnchorOverride,
-      currentAnchorsConfirmed,
-      downloadNeedsContourMessage: pageText.downloadNeedsContour,
-      geometryNotExportableMessage: pageText.geometryNotExportable,
-      geometryValidation,
-      geometryWorkProfile,
-      horizontalCorrectionDeg,
-      profileImageSize,
-      referenceBounds,
-      sourceRasterPresent: Boolean(sourceRaster),
-    });
-
-    if (preparedExport.kind === "blocked") {
-      setStatus(preparedExport.status);
+    if (!sourceRaster || !currentAnchorsConfirmed || anchorEditMode || toolOutline.length < 3) {
+      setStatus(pageText.downloadNeedsContour);
+      return;
+    }
+    if (!geometryValidation.valid) {
+      setStatus(geometryValidation.errors[0]?.message ?? pageText.geometryNotExportable);
       return;
     }
 
-    const stl = createExtrudedStl(
-      preparedExport.correctedProfile,
-      preparedExport.imageWidth,
-      preparedExport.imageHeight,
-      toolWidthMm,
-      toolHeightMm,
-      thicknessMm,
-      workProfileSide,
-      preparedExport.correctedReferenceBounds,
-      printFriendliness,
-      preparedExport.exportAnchors,
-      bevelStrength,
-      shapeBoost,
-    );
-
+    const { buffer, dimensions } = exportRibOutline(toolOutline, toolHoles, thicknessMm, bevelStrength);
     triggerBrowserDownload({
-      blob: new Blob([stl], { type: "model/stl" }),
-      fileName: stlFileName(toolHeightMm, resolvedToolWidthMm, thicknessMm),
+      blob: new Blob([buffer], { type: "model/stl" }),
+      fileName: stlFileName(dimensions.height, dimensions.width, dimensions.thickness),
     });
     setStatus(pageText.stlExported);
   };

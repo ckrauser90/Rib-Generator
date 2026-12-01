@@ -389,7 +389,6 @@ export default function Home() {
     markerConfirmed,
     markerPlacementMode,
     printFriendliness,
-    profileImageSize,
     promptPoint,
     referenceBounds,
     resetAnchorWorkflow,
@@ -409,7 +408,6 @@ export default function Home() {
     setPromptPoint,
     setStatus,
     setWorkProfileSide,
-    shapeBoost,
     sourceRaster,
     status,
     thicknessMm,
@@ -732,7 +730,6 @@ export default function Home() {
           blockedReason: toolOutline.length > 1 ? geometryValidation.errors[0]?.message ?? null : null,
           canDownload,
           ribHeightMm,
-          ribWidthMm: resolvedToolWidthMm,
           shrinkagePercent,
           targetHeightMm: toolHeightMm,
           thicknessMm,
@@ -804,9 +801,7 @@ export default function Home() {
           outlinePath={outlinePath}
           outlineViewBox={outlineViewBox}
           profilePreviewPath={profilePreviewPath}
-          resolvedToolWidthMm={resolvedToolWidthMm}
           toolAnchors={toolAnchors}
-          toolHeightMm={ribHeightMm}
           toolHoles={toolHoles}
           toolOutline={toolOutline}
           toolProfile={toolProfile}

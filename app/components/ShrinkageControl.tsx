@@ -91,8 +91,8 @@ export function ShrinkageControl({ percent, targetHeightMm, variant, onChange, t
       </div>
       <p className={styles.shrinkageHint} data-testid={`${testIdPrefix}-hint`}>
         {percent > 0
-          ? `Rib ${formatMm(applyShrinkage(targetHeightMm, percent))} hoch – nach dem Brand ${formatMm(targetHeightMm)}`
-          : "Rib so groß wie eingegeben"}
+          ? `Gefäß nass ${formatMm(applyShrinkage(targetHeightMm, percent))} – nach dem Brand ${formatMm(targetHeightMm)}`
+          : "Gefäß nass wie gebrannt"}
       </p>
     </div>
   );

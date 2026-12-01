@@ -5,12 +5,13 @@
 // Alles Weitere (Glättung, Fase, Breite, Dicke, Formverstärkung) liegt im Pro-Modus.
 // Kann die STL nicht erzeugt werden, steht der Grund direkt über dem Knopf.
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { createRibExtrudeGeometry, measureRibGeometry } from "../../../lib/rib-tool-geometry";
 import { stlFileName } from "../../stl-file-name";
 import { PhotoComparison, type PhotoComparisonData } from "./PhotoComparison";
 import type { Point, ToolHole, WorkProfileSide } from "../../../lib/contour";
 import { Rib3DPreview } from "../../rib-3d-preview";
-import { findShrinkagePreset, formatMm } from "../../shrinkage";
+import { formatMm } from "../../shrinkage";
 import styles from "./easy.module.css";
 
 export type DoneStepProps = {
@@ -19,7 +20,6 @@ export type DoneStepProps = {
   blockedReason: string | null;
   canDownload: boolean;
   ribHeightMm: number;
-  ribWidthMm: number;
   shrinkagePercent: number;
   targetHeightMm: number;
   thicknessMm: number;
@@ -37,7 +37,6 @@ export function DoneStep({
   blockedReason,
   canDownload,
   ribHeightMm,
-  ribWidthMm,
   shrinkagePercent,
   targetHeightMm,
   thicknessMm,
@@ -49,17 +48,20 @@ export function DoneStep({
   onOpenPro,
 }: DoneStepProps) {
   const [view, setView] = useState<"photo" | "3d">("3d");
-  const preset = findShrinkagePreset(shrinkagePercent);
-  const shrinkageText = shrinkagePercent > 0
-    ? `Für ${preset ? preset.label : "deinen Ton"} (${String(shrinkagePercent).replace(".", ",")} %) vergrößert – nach dem Brand ${formatMm(targetHeightMm)}.`
-    : "Ohne Schwindungsausgleich.";
+  const dimensions = useMemo(() => {
+    if (toolOutline.length < 3) return null;
+    const geometry = createRibExtrudeGeometry(toolOutline, toolHoles, thicknessMm, bevelStrength);
+    const measured = measureRibGeometry(geometry);
+    geometry.dispose();
+    return measured;
+  }, [toolOutline, toolHoles, thicknessMm, bevelStrength]);
 
   return (
     <>
       <div className={styles.intro}>
         <h1 className={styles.title}>Deine Rib ist bereit</h1>
         <p className={styles.lead}>
-          Aus der {workProfileSide === "left" ? "linken" : "rechten"} Kontur deines Gefäßes. {shrinkageText}
+          Aus der {workProfileSide === "left" ? "linken" : "rechten"} Kontur deines Gefäßes. Gefäßhöhe gebrannt {formatMm(targetHeightMm)}, nass {formatMm(ribHeightMm)} bei {shrinkagePercent.toLocaleString("de-DE")} % Schwindung.
         </p>
       </div>
 
@@ -82,11 +84,11 @@ export function DoneStep({
       </div>
 
       <div className={styles.controls}>
-        <dl className={styles.tiles}>
-          <div><dt>Höhe</dt><dd data-testid="easy-rib-height">{formatMm(ribHeightMm)}</dd></div>
-          <div><dt>Breite</dt><dd>{formatMm(ribWidthMm)}</dd></div>
-          <div><dt>Dicke</dt><dd>{formatMm(thicknessMm)}</dd></div>
-        </dl>
+        {dimensions && <dl className={styles.tiles} aria-label="Werkzeugaußenmaße">
+          <div><dt>Werkzeughöhe</dt><dd data-testid="easy-rib-height">{formatMm(dimensions.height)}</dd></div>
+          <div><dt>Breite</dt><dd>{formatMm(dimensions.width)}</dd></div>
+          <div><dt>Dicke</dt><dd>{formatMm(dimensions.thickness)}</dd></div>
+        </dl>}
 
         {blockedReason && <p className={styles.errorNote}>{blockedReason}</p>}
 
@@ -97,7 +99,7 @@ export function DoneStep({
           STL herunterladen
         </button>
 
-        <p className={styles.downloadHint} data-testid="easy-download-name">{stlFileName(ribHeightMm, ribWidthMm, thicknessMm)}<br /><span>Im Slicer: Millimeter · 100 % Größe</span></p>
+        {dimensions && <p className={styles.downloadHint} data-testid="easy-download-name">{stlFileName(dimensions.height, dimensions.width, dimensions.thickness)}<br /><span>Im Slicer: Millimeter · 100 % Größe</span></p>}
 
         <button type="button" className={styles.proCard} onClick={onOpenPro} data-testid="easy-pro-button">
           <span className={styles.proIcon} aria-hidden>

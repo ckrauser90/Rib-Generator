@@ -110,7 +110,7 @@ test("prepareStlExport trims to confirmed anchors before export", () => {
   ).toEqual({
     kind: "ready",
     correctedProfile: profile.slice(1, 4),
-    correctedReferenceBounds: { minY: 10, maxY: 30 },
+    correctedReferenceBounds: { minY: -10, maxY: 50 },
     exportAnchors: {
       top: profile[1],
       bottom: profile[3],

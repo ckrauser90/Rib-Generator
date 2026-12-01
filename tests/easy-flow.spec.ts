@@ -1,3 +1,4 @@
+import { inspectBinaryStl, readStl } from "./stl-inspection";
 import path from "path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -20,8 +21,7 @@ test("easy flow goes from photo to STL in three steps", async ({ page }) => {
   await page.getByTestId("easy-create-button").click();
 
   await expect(page.getByTestId("easy-flow")).toHaveAttribute("data-step", "fertig");
-  // 120 mm gebrannt, Steinzeug 12 % → Rib 136,4 mm.
-  await expect(page.getByTestId("easy-rib-height")).toHaveText("136,4 mm");
+  await expect(page.getByTestId("easy-flow")).toContainText("nass 136,4 mm");
   await expect(page.getByTestId("easy-download-button")).toBeEnabled();
   await page.getByTestId("easy-view-photo").click();
   await expect(page.getByTestId("easy-photo-comparison")).toBeVisible();
@@ -34,7 +34,11 @@ test("easy flow goes from photo to STL in three steps", async ({ page }) => {
     page.waitForEvent("download"),
     page.getByTestId("easy-download-button").click(),
   ]);
-  expect(download.suggestedFilename()).toBe("Rib_136.4x65x4.2mm.stl");
+  const { dimensions } = inspectBinaryStl(await readStl(download));
+  const [width, thickness, height] = dimensions.map(value => Number(value.toFixed(1)));
+  expect(thickness).toBe(4.2);
+  expect(download.suggestedFilename()).toBe(`Rib_${height}x${width}x${thickness}mm.stl`);
+  await expect(page.locator("dl dd")).toHaveText([height, width, thickness].map(value => value.toLocaleString("de-DE") + " mm"));
   await expect(page.getByTestId("easy-download-name")).toContainText(download.suggestedFilename());
 });
 
@@ -61,7 +65,7 @@ test("vessel height and shrinkage set the rib height", async ({ page }) => {
   await page.getByTestId("easy-material-toggle").click();
   await page.getByTestId("easy-shrinkage-preset").selectOption("none");
   await page.getByTestId("easy-create-button").click();
-  await expect(page.getByTestId("easy-rib-height")).toHaveText("90 mm");
+  await expect(page.getByTestId("easy-flow")).toContainText("nass 90 mm");
 });
 
 test("photo tips appear before the camera and can be switched off", async ({ page }) => {

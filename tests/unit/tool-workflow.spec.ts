@@ -61,7 +61,7 @@ test("selectActiveAnchors prefers displayed anchors during edit mode and confirm
   ).toEqual(confirmedAnchors);
 });
 
-test("buildPreparedToolProfile trims first and derives reference bounds from the trimmed profile", () => {
+test("buildPreparedToolProfile trims first and keeps the full vessel scale", () => {
   const prepared = buildPreparedToolProfile({
     activeAnchors: {
       top: { x: 2, y: 8 },
@@ -74,7 +74,7 @@ test("buildPreparedToolProfile trims first and derives reference bounds from the
 
   expect(prepared.trimmedProfile).toEqual(profile.slice(1, 4));
   expect(prepared.correctedProfile).toEqual(profile.slice(1, 4));
-  expect(prepared.correctedReferenceBounds).toEqual({ minY: 10, maxY: 30 });
+  expect(prepared.correctedReferenceBounds).toEqual({ minY: -10, maxY: 99 });
 });
 
 test("buildPreparedToolProfile falls back to provided reference bounds when the corrected profile is empty", () => {

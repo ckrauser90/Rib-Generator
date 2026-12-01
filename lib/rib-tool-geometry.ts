@@ -139,7 +139,7 @@ const buildGripHoles = (
   profile: Point[],
   supportProfile: Point[] = [],
 ): { holes: ToolHole[]; resolvedWidthMm: number; autoWidened: boolean } => {
-  if (totalHeight < 80 || profile.length < 2) {
+  if (profile.length < 2) {
     return {
       holes: [],
       resolvedWidthMm: requestedWidthMm,
@@ -242,20 +242,6 @@ const buildSupportSideProfile = (
     x: index === 0 || index === lastIndex ? 0 : smoothedXs[index],
     y: point.y,
   }));
-};
-
-const buildCircularHolePolygon = (hole: ToolHole, segments = 28) => {
-  const points: Point[] = [];
-
-  for (let index = 0; index < segments; index += 1) {
-    const angle = (Math.PI * 2 * index) / segments;
-    points.push({
-      x: hole.center.x + Math.cos(angle) * hole.radius,
-      y: hole.center.y + Math.sin(angle) * hole.radius,
-    });
-  }
-
-  return points;
 };
 
 const isPointInsidePolygon = (point: Point, polygon: Point[]) => {
@@ -443,36 +429,32 @@ export const buildRibToolOutline = (
   const sourceMaxY = referenceBounds?.maxY ?? bounds.maxY;
   const silhouetteHeight = Math.max(1, sourceMaxY - sourceMinY);
   const scaleY = toolHeightMm / silhouetteHeight;
-  const totalWidthMm = toolWidthMm;
-  const totalHeight = toolHeightMm;
+  const totalHeight = (bounds.maxY - bounds.minY) * scaleY;
 
   const rawDepthsPx = workProfile.map((point) =>
     side === "left" ? profileMaxX - point.x : point.x - profileMinX,
   );
   const sourceDepthsMm = rawDepthsPx.map((depth) => Math.max(0, depth * scaleY));
   const sourceMaxDepthMm = Math.max(0, ...sourceDepthsMm);
-  const minimumBackMaterialMm = clamp(totalWidthMm * 0.24, 13, 19);
-  const maxAllowedDepthMm = Math.max(8, totalWidthMm - minimumBackMaterialMm);
-  const depthScale = sourceMaxDepthMm > maxAllowedDepthMm ? maxAllowedDepthMm / sourceMaxDepthMm : 1;
-  const mappedDepthsMm = sourceDepthsMm.map((depth) =>
-    clamp(depth * depthScale, 0, maxAllowedDepthMm),
-  );
+  const minimumBackMaterialMm = clamp(toolWidthMm * 0.24, 13, 19);
+  // A deep relief needs a wider backing. Keep the vessel's horizontal scale.
+  const totalWidthMm = Math.max(toolWidthMm, sourceMaxDepthMm + minimumBackMaterialMm);
 
   const profile = workProfile.map((point, index) => {
     return {
-      x: totalWidthMm - mappedDepthsMm[index],
-      y: (point.y - sourceMinY) * scaleY,
+      x: totalWidthMm - sourceDepthsMm[index],
+      y: (point.y - bounds.minY) * scaleY,
     };
   });
   const mappedAnchorHints = manualAnchors
     ? {
         top: {
           x: totalWidthMm,
-          y: (manualAnchors.top.y - sourceMinY) * scaleY,
+          y: (manualAnchors.top.y - bounds.minY) * scaleY,
         },
         bottom: {
           x: totalWidthMm,
-          y: (manualAnchors.bottom.y - sourceMinY) * scaleY,
+          y: (manualAnchors.bottom.y - bounds.minY) * scaleY,
         },
       }
     : null;
@@ -503,7 +485,7 @@ export const buildRibToolOutline = (
     smoothedProfile,
     notches,
     clamp(shapeBoost, 1, MAX_SHAPE_BOOST),
-    totalWidthMm - maxAllowedDepthMm,
+    minimumBackMaterialMm,
   );
   const provisionalSupportProfile = buildSupportSideProfile(denseProfile, totalWidthMm, []);
   const holePlan = buildGripHoles(totalWidthMm, totalHeight, denseProfile, provisionalSupportProfile);
@@ -560,14 +542,14 @@ export const buildRibToolOutline = (
     holes,
     anchors: denseAnchors,
     resolvedWidthMm: holePlan.resolvedWidthMm,
-    autoWidened: holePlan.autoWidened,
+    autoWidened: holePlan.resolvedWidthMm > toolWidthMm + 0.001,
   };
 };
 
 const buildHolePath = (hole: ToolHole, segments = 40) => {
   const path = new THREE.Path();
 
-  for (let index = 0; index <= segments; index += 1) {
+  for (let index = 0; index < segments; index += 1) {
     const angle = (Math.PI * 2 * index) / segments;
     const x = hole.center.x + Math.cos(angle) * hole.radius;
     const y = hole.center.y + Math.sin(angle) * hole.radius;
@@ -677,12 +659,13 @@ const getRibBevelSettings = (thicknessMm: number, bevelStrength = 68) => {
 
   const bevelSize = clamp(thicknessMm * profile.bevelSizeFactor, 0.35, 5.2);
   const bevelThickness = clamp(thicknessMm * profile.bevelThicknessFactor, 0.2, 3.4);
-  const depth = clamp(thicknessMm * profile.coreDepthFactor, 1.2, thicknessMm);
+  const nominalCore = thicknessMm * profile.coreDepthFactor;
+  const depth = thicknessMm * nominalCore / (nominalCore + 2 * bevelThickness);
 
   return {
     bevelEnabled: true,
     bevelSize,
-    bevelThickness,
+    bevelThickness: (thicknessMm - depth) / 2,
     bevelSegments: profile.bevelSegments,
     curveSegments: profile.curveSegments,
     steps: 1,
@@ -706,9 +689,49 @@ export function createRibExtrudeGeometry(
     }),
   );
 
-  return new THREE.ExtrudeGeometry(shape, getRibBevelSettings(thicknessMm, bevelStrength));
+  const settings = getRibBevelSettings(thicknessMm, bevelStrength);
+  // Three offsets each bevel ring along a miter capped at sqrt(2). Limit the
+  // inward offset before adjacent vertices can swap order on short convex edges.
+  const polygon = ensureOrientation(outline, false);
+  const corners = polygon.map((point, index) => {
+    const before = polygon[(index + polygon.length - 1) % polygon.length];
+    const after = polygon[(index + 1) % polygon.length];
+    const incoming = new THREE.Vector2(point.x - before.x, point.y - before.y).normalize();
+    const outgoing = new THREE.Vector2(after.x - point.x, after.y - point.y).normalize();
+    const tangent = incoming.clone().add(outgoing).normalize();
+    const distance = Math.min(Math.SQRT2, 1 / Math.max(1e-8, tangent.dot(outgoing)));
+    return new THREE.Vector2(-tangent.y, tangent.x).multiplyScalar(distance);
+  });
+  let size = settings.bevelSize;
+  for (let i = 0; i < polygon.length; i++) {
+    const j = (i + 1) % polygon.length;
+    const edge = new THREE.Vector2(polygon[j].x - polygon[i].x, polygon[j].y - polygon[i].y);
+    const length = edge.length();
+    const contraction = corners[i].clone().sub(corners[j]).dot(edge.normalize());
+    if (contraction > 0) size = Math.min(size, 0.95 * length / contraction);
+    // A steep corner can retain edge length yet fold in Y and cross the end cap.
+    // Preserve row ordering on both the working side and the support side.
+    const deltaY = polygon[j].y - polygon[i].y;
+    const insetDeltaY = corners[i].y - corners[j].y;
+    if (deltaY * insetDeltaY > 0) size = Math.min(size, 0.95 * deltaY / insetDeltaY);
+    for (const hole of holes) {
+      const wall = distancePointToSegment(hole.center, polygon[i], polygon[j]) - hole.radius;
+      size = Math.min(size, Math.max(0, wall / (2 * Math.SQRT2 + 0.1)));
+    }
+  }
+  for (let i = 1; i < holes.length; i++) {
+    const a = holes[i - 1], b = holes[i];
+    const gap = Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) - a.radius - b.radius;
+    size = Math.min(size, Math.max(0, gap / (2 * Math.SQRT2 + 0.1)));
+  }
+  return new THREE.ExtrudeGeometry(shape, { ...settings, bevelSize: size, bevelOffset: -size });
 }
 
+export function measureRibGeometry(geometry: THREE.BufferGeometry) {
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+  return { width: size.x, height: size.y, thickness: size.z };
+}
 export function createExtrudedStl(
   workProfile: Point[],
   imageWidth: number,
@@ -739,12 +762,12 @@ export function createExtrudedStl(
     manualAnchors,
     shapeBoost,
   );
-  const toolOutline = ensureOrientation(toolGeometry.outline, false);
-  const holePolygons = toolGeometry.holes.map((hole) =>
-    ensureOrientation(buildCircularHolePolygon(hole), true),
-  );
-  const geometry = createRibExtrudeGeometry(toolOutline, toolGeometry.holes, thicknessMm, bevelStrength);
+  return exportRibOutline(toolGeometry.outline, toolGeometry.holes, thicknessMm, bevelStrength).buffer;
+}
 
+export function exportRibOutline(outline: Point[], holes: ToolHole[], thicknessMm: number, bevelStrength: number) {
+  const geometry = createRibExtrudeGeometry(ensureOrientation(outline, false), holes, thicknessMm, bevelStrength);
+  const dimensions = measureRibGeometry(geometry);
   // Rotate to standing orientation: top of rib (narrow end) at bottom for printing.
   // 1) Stand upright: -90° X
   // 2) Flip right-side-up: 180° Z
@@ -765,8 +788,7 @@ export function createExtrudedStl(
   const stl = exporter.parse(mesh, { binary: true });
 
   geometry.dispose();
-  mesh.geometry.dispose();
   (mesh.material as THREE.Material).dispose();
 
-  return stl.buffer;
+  return { buffer: stl.buffer, dimensions };
 }

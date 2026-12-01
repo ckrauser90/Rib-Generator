@@ -1,3 +1,4 @@
+import { inspectBinaryStl, readStl } from "./stl-inspection";
 import path from "path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -22,37 +23,15 @@ async function downloadStlLength(page: Page) {
     page.waitForEvent("download"),
     page.getByTestId("download-button").click(),
   ]);
-  const chunks: Buffer[] = [];
-  for await (const chunk of await download.createReadStream()) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const content = Buffer.concat(chunks);
-  expect(content.byteLength).toBeGreaterThanOrEqual(84);
-  const triangles = content.readUInt32LE(80);
-  expect(triangles).toBeGreaterThan(10);
-  expect(content.byteLength).toBe(84 + 50 * triangles);
-  const min = [Infinity, Infinity, Infinity];
-  const max = [-Infinity, -Infinity, -Infinity];
-  for (let triangle = 0; triangle < triangles; triangle += 1) {
-    for (let vertex = 0; vertex < 3; vertex += 1) {
-      for (let axis = 0; axis < 3; axis += 1) {
-        const value = content.readFloatLE(84 + triangle * 50 + 12 + vertex * 12 + axis * 4);
-        min[axis] = Math.min(min[axis], value);
-        max[axis] = Math.max(max[axis], value);
-      }
-    }
-  }
-  // Standing print orientation: the rib height is its longest extent.
-  const extents = max.map((value, axis) => value - min[axis]);
-  return Math.max(...extents);
+  return inspectBinaryStl(await readStl(download)).dimensions[2];
 }
 
 test("stoneware shrinkage is the default and enlarges the rib", async ({ page }) => {
   await setupConfirmedFlow(page);
 
   await expect(page.getByTestId("shrinkage-preset")).toHaveValue("stoneware");
-  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Rib 136,4 mm hoch – nach dem Brand 120 mm");
-  await expect(page.getByTestId("rib-profile-svg")).toContainText("136,4 mm");
+  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Gefäß nass 136,4 mm – nach dem Brand 120 mm");
+  expect(await downloadStlLength(page)).toBeLessThan(120 / 0.88);
 });
 
 test("STL height follows the shrinkage setting", async ({ page }) => {
@@ -60,13 +39,11 @@ test("STL height follows the shrinkage setting", async ({ page }) => {
   const withShrinkage = await downloadStlLength(page);
 
   await page.getByTestId("shrinkage-preset").selectOption("none");
-  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Rib so groß wie eingegeben");
-  await expect(page.getByTestId("rib-profile-svg")).toContainText("120 mm");
+  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Gefäß nass wie gebrannt");
+
   const withoutShrinkage = await downloadStlLength(page);
 
-  // Das Profil wächst von 120 mm auf 120 / 0,88 = 136,4 mm. Die Übergänge oben und unten
-  // am Rib (einige mm) bleiben gleich, deshalb wird der Längenzuwachs geprüft, nicht das Verhältnis.
-  expect(withShrinkage - withoutShrinkage).toBeCloseTo(120 / 0.88 - 120, 1);
+  expect(withShrinkage / withoutShrinkage).toBeCloseTo(1 / 0.88, 3);
 });
 
 test("a custom shrinkage value switches the preset to custom", async ({ page }) => {
@@ -76,5 +53,5 @@ test("a custom shrinkage value switches the preset to custom", async ({ page }) 
   await input.press("Enter");
 
   await expect(page.getByTestId("shrinkage-preset")).toHaveValue("custom");
-  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Rib 134,1 mm hoch – nach dem Brand 120 mm");
+  await expect(page.getByTestId("shrinkage-hint")).toHaveText("Gefäß nass 134,1 mm – nach dem Brand 120 mm");
 });

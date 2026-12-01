@@ -58,3 +58,62 @@ for (const side of ["left", "right"] as const) {
     }
   });
 }
+
+test("selected edge, grip bores and outside dimensions survive bevel and shrinkage in the STL", () => {
+  const vessel = Array.from({ length: 201 }, (_, y) => ({ x: 100 + 10 * Math.cos(y / 27), y }));
+  for (const side of ["left", "right"] as const) {
+    for (const shrinkage of [0, 0.12]) {
+      const wetHeight = 71 / (1 - shrinkage);
+      for (const half of [false, true]) {
+        const selected = half ? vessel.slice(50, 151) : vessel;
+        const bounds = { minY: 0, maxY: 200 };
+        const tool = buildRibToolOutline(selected, 240, 240, 65, wetHeight, side, bounds);
+        expect(tool.holes).toHaveLength(2);
+        for (const bevel of [0, 100]) {
+          const buffer = createExtrudedStl(selected, 240, 240, 65, wetHeight, 4.2, side, bounds, 58, null, bevel);
+          const mesh = new STLLoader().parse(buffer);
+          mesh.computeBoundingBox();
+          const size = mesh.boundingBox!.getSize(new THREE.Vector3());
+          expect(size.y).toBeCloseTo(4.2, 5);
+          expect(size.z).toBeCloseTo(half ? wetHeight / 2 : wetHeight, 2);
+          const minX = Math.min(...tool.outline.map(point => point.x));
+          const maxX = Math.max(...tool.outline.map(point => point.x));
+          expect(size.x).toBeCloseTo(maxX - minX, 4);
+
+          // Inspect the straight central band between the two bevels. Its vertices
+          // must contain every sample of the working side and both circular bores.
+          const positions = mesh.getAttribute("position");
+          const middleLayers = new Set<number>();
+          for (let i = 0; i < positions.count; i++) middleLayers.add(positions.getY(i));
+          const layers = [...middleLayers].sort((a, b) => a - b);
+          const middle = layers.filter(y => y <= size.y / 2).at(-1)!;
+          const points: { x: number; z: number }[] = [];
+          for (let i = 0; i < positions.count; i++) {
+            if (Math.abs(positions.getY(i) - middle) < 0.00001) {
+              points.push({ x: positions.getX(i), z: positions.getZ(i) });
+            }
+          }
+          const maxY = Math.max(...tool.outline.map(point => point.y));
+          const onBand = (x: number, y: number) => points.some(point =>
+            Math.hypot(point.x - (x - minX), point.z - (maxY - y)) < 0.00002
+          );
+          expect(tool.workEdge.every(point => onBand(point.x, point.y))).toBe(true);
+          for (const hole of tool.holes) {
+            for (const sign of [-1, 1]) {
+              expect(onBand(hole.center.x + sign * hole.radius, hole.center.y)).toBe(true);
+              expect(onBand(hole.center.x, hole.center.y + sign * hole.radius)).toBe(true);
+            }
+          }
+          mesh.dispose();
+        }
+      }
+    }
+  }
+});
+
+test("deep relief retains its scale when the requested backing is too narrow", () => {
+  const diagonal = Array.from({ length: 201 }, (_, y) => ({ x: y, y }));
+  const tool = buildRibToolOutline(diagonal, 240, 240, 35, 100);
+  expect(tool.autoWidened).toBe(true);
+  expect(Math.abs(tool.workEdge[0].x - tool.workEdge.at(-1)!.x)).toBeCloseTo(100, 2);
+});
