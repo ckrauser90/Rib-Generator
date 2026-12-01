@@ -28,3 +28,15 @@ Der Test lädt das Foto über die Oberfläche, wertet alle Dreiecke der herunter
 - Einfache Schale mit Schatten an `real/03_Schale_h40.jpeg`.
 
 Die Pfade beziehen sich auf `tests/fixtures/segmentation/`. Für die Bildbeurteilung wird das gebrannte Maß mit 0 % Schwindung verwendet. Für die Rillentasse wurde ausschließlich für den Bildvergleich eine vorläufige Referenzhöhe von 71 mm eingesetzt. Die endgültige Toleranz für Lage und Tiefe der Rille wird nach Rückmeldung zum Original festgelegt.
+
+[Vergrößerte Ausschnitte am Originalfoto ansehen](referenzen/Konturvergleich.png)
+
+Die zweite Spalte zeigt das seitliche Profil der MediaPipe-Erkennung mit der bestehenden Subpixel-Aufbereitung. Die dritte Spalte zeigt die auf die Bildkoordinaten zurückgerechnete Arbeitskante bei Glättung 10, Druckoptimierung 40 und Formverstärkung 1. Innerhalb jedes Ausschnitts wurden beide Linien zeilenweise auf gleichen Foto-Y-Koordinaten verglichen.
+
+| Ausschnitt | Messwert vor einer Änderung der Glättung |
+|---|---|
+| A · Gerade Wand | RMS-Abstand zur jeweils angepassten Geraden 0,035 mm erkannt und 0,028 mm am Werkzeugprofil |
+| B · Schulter | Größter horizontaler Versatz der Arbeitskante zur erkannten Kante 0,077 mm |
+| C · Rille | Größter horizontaler Versatz 1,87 Bildpixel bei 1500 × 2000 Pixeln |
+
+Diese Zahlen messen die Wirkung der Aufbereitung. Für die Abnahme sind die am Foto freigegebene Sollkante, die gebrannte Höhe der gerillten Tasse sowie die zulässigen Abweichungen für Schulter und Rille offen.
