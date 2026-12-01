@@ -2,7 +2,7 @@
 
 Arbeitsplan vom 1. Dezember 2026. Geprüfte Codebasis ist [`fix/iphone-guided-camera` bei `864801f`](https://github.com/ckrauser90/Rib-Generator/tree/864801f6905f374cbb28f6dd890e6241483c958d). Der Standardbranch `main` stand bei `823c908`. Ein Kästchen wird erst abgehakt, wenn das zugehörige Ergebnis vorliegt.
 
-Zuerst werden Maße und Kontur geprüft. Nach dem eigenen Trockentest folgen der erste Druck, der Versuch an der Scheibe und die Verkaufsprobe. Website und Domain schließen den Plan ab.
+Zuerst werden Maße und Arbeitskante geprüft. Vor dem Trockentest folgen die automatische Linienverfeinerung und die punktgenaue Korrektur am Foto. Nach dem eigenen Trockentest folgen der erste Druck, der Versuch an der Scheibe und die Verkaufsprobe. Website und Domain schließen den Plan ab.
 
 ## 1. Einen Referenzfall festhalten · Entwicklung
 
@@ -21,39 +21,53 @@ Zuerst werden Maße und Kontur geprüft. Nach dem eigenen Trockentest folgen der
 
 Die Stellen für diese Änderung sind [Extrusion und Export](../lib/rib-tool-geometry.ts), [Fertig-Ansicht](../app/components/easy/DoneStep.tsx), [Download](../app/page-handlers.ts), [Dateiname](../app/stl-file-name.ts), [STL-Test](../tests/stl-content.spec.ts) und [Easy-Flow-Test](../tests/easy-flow.spec.ts). Der Easy-Flow-Test erwartet derzeit einen festen Dateinamen aus den Einstellwerten.
 
-## 3. Eine Stelle am Foto nachzeichnen · Entwicklung
+## 3. Die erkannte Linie verfeinern · Entwicklung
 
-- [ ] Im vorhandenen Pro-Modus eine Aktion **Abschnitt nachzeichnen** ergänzen. Zwei Punkte auf der erkannten Seite markieren, am vergrößerten Foto dazwischenzeichnen, Vorschau ansehen, übernehmen oder verwerfen. Am Handy soll die Lupe die Position oberhalb des Fingers zeigen.
+Ziel ist eine ruhige Arbeitskante an der gedruckten Schiene. Eine gerade Becherwand soll glatt verlaufen, eine bewusst gedrehte Rille zwischen zwei Wölbungen soll sich im Werkzeug wiederfinden.
+
+- [ ] Die bestehende Glättung zuerst an drei Referenzen beurteilen. Eine gerade Wand mit Pixelstufen, die gerundete Schulter der 71-mm-Tasse und eine [gerillte Tasse](../tests/fixtures/segmentation/bubble/tasse-1.jpg) wählen. Am Originalfoto gemeinsam festlegen, wo die Linie verlaufen soll. Bei einer schwer beurteilbaren Stelle die Referenz als unsicher kennzeichnen.
+- [ ] Erkannte Kontur und geplante Arbeitskante auf dem vergrößerten Foto per Vorher-/Nachher-Umschalter vergleichen. Die bereits vorhandene Subpixel-Erkennung und den Kerbenschutz verwenden. Nur dort nachjustieren, wo die Beispielkurven sichtbare Fehler zeigen. Im einfachen Ablauf automatisch eine konservativ verfeinerte Linie vorschlagen.
+- [ ] Mit bekannter Testkontur die drei Fälle getrennt messen. Auf der Geraden die Abweichung zur Sollgeraden vor und nach der Glättung vergleichen. An Schulter und Rille Position und Tiefe der markierten Merkmale prüfen. Zulässige Abweichungen für diese Merkmale vor der Änderung in Millimetern am skalierten Referenzprofil festhalten. Links und rechts sowie bei zwei Bildauflösungen prüfen.
+- [ ] Die bestätigte Linie im Foto mit der 2D-Arbeitskante und dem Kontaktprofil der fertig exportierten STL auf gleicher Skala vergleichen. Für diesen Vergleich die optionale Formverstärkung auf Faktor 1 setzen. Eine Abweichung durch die Fase bis zur tatsächlichen Kontaktkante nachverfolgen.
+
+Im Repo sind die [bisherige Glättung](./UI-AND-CONTOUR.md), der [Kerbenschutz](../lib/curve-fitting.ts) und [Tests für gerade Wände, Lippen und Rillen](../tests/unit/curve-fitting.spec.ts) vorhanden.
+
+**Abnahme vor der Handkorrektur:** Auf der Geraden werden die Stufen kleiner. Schulter und Rille bleiben innerhalb der für das Referenzprofil vereinbarten Toleranzen. Die drei Vergleiche liegen als Bild und Messwert vor.
+
+## 4. Die Linie am Foto von Hand korrigieren · Entwicklung
+
+- [ ] Im vorhandenen Pro-Modus **Linie verfeinern** anbieten. Für einen kleinen Versatz einen Punkt auf der Linie greifen und im vergrößerten Foto an die sichtbare Gefäßkante ziehen. Die benachbarte Kontur schließt ohne neue Knicke an. Eine vorhandene scharfe Rille lässt sich beim Bearbeiten des Nachbarbereichs fixieren.
+- [ ] Wenn die Linie einem Schatten folgt, **Abschnitt nachzeichnen** wählen. Anfang und Ende markieren, dazwischen mit Maus oder Finger der sichtbaren Gefäßkante folgen, vorher und nachher vergleichen und die Änderung übernehmen oder verwerfen. Am Handy zeigt die Lupe die Stelle oberhalb des Fingers.
 - [ ] Die automatische Rohkontur als Referenz erhalten. Änderungen an Foto und Seite binden. Rückgängig und Zurücksetzen anbieten. Beim Moduswechsel soll dieselbe bestätigte Version erhalten bleiben. Beim neuen Foto dürfen frühere Korrekturen nicht übernommen werden.
 - [ ] 2D-Vorschau, 3D-Vorschau und Export auf das bestätigte Arbeitsprofil beziehen. Darstellungs- und Geometriedaten im Code weiterhin getrennt behandeln. Einen Reflex an der Schulter ausbessern und die benachbarte echte Rille erhalten. Unveränderte Teile des Profils außerhalb der Übergänge numerisch vergleichen.
 - [ ] Maus und Touch, Zoom, Abbruch, Rückgängig, Seitenwechsel, Moduswechsel und anschließenden Export testen. Wird kein Abschnitt bearbeitet, muss der einfache Ablauf weiterhin in drei Schritten funktionieren.
 
 Die Änderung betrifft [Konturbearbeitung im Easy-Modus](../app/components/easy/ContourStep.tsx), [Profilaufbereitung](../app/tool-profile-workflow.ts), [Vorschaugeometrie](../app/tool-geometry-workflow.ts) und [Exportaufbereitung](../app/export-workflow.ts).
 
-**Der persönliche Trockentest beginnt, sobald** in derselben Version ein unbearbeitetes und ein korrigiertes Beispiel bis zum Download funktionieren. Maßtest, lokaler Build und die für diese Änderungen relevanten Unit-, Browser- und Bildtests sind grün.
+**Der persönliche Trockentest beginnt, sobald** die Linienverfeinerung an den drei Referenzen abgenommen ist und in derselben Version sowohl eine automatisch verfeinerte als auch eine von Hand korrigierte Linie bis zum STL-Download geprüft sind. Maßtest, lokaler Build und die für diese Änderungen relevanten Unit-, Browser- und Bildtests sind grün.
 
-## 4. Persönlicher Trockentest · Projektinhaber, ca. 20–30 Minuten
+## 5. Persönlicher Trockentest · Projektinhaber, ca. 20–30 Minuten
 
 | Durchgang | Aufgabe | Was festgehalten wird |
 |---|---|---|
 | A · Desktop | 71-mm-Referenzfoto laden, 12 % setzen, automatische Kante freigeben, STL herunterladen und bei 100 % in Millimetern im Slicer öffnen. | Soll- und Istmaße in der richtigen Achsenreihenfolge, Slicer-Screenshot, eventuelle Reparaturmeldung. |
 | B · Echtes Smartphone | Eigenen Becher seitlich fotografieren, gemessene Höhe setzen, Seite mit freier Silhouette wählen, Start/Ende korrigieren, Datei auf dem Gerät speichern. Auch Galerie als zweiten Aufnahmeweg testen. | Gerät/Browser, benötigte Hilfe, Zeit bis zur STL, verständliche oder unklare Stelle. |
-| C · Schwierige Kante | An Schatten oder Rille nur einen Abschnitt nachzeichnen. Abbrechen, erneut zeichnen, übernehmen, zurücknehmen und abschließend die gewünschte Variante exportieren. | Vorher-/Nachher-Bild und exakte Exportversion. Vergleichen, ob der Nachbarbereich und die Griffseite plausibel bleiben. |
+| C · Linienverfeinerung | An der gerillten Tasse zwischen erkannter und verfeinerter Linie umschalten. An der Schulter einen Punkt nachziehen. Wo die Linie am Schatten vorbeiläuft, einen kurzen Abschnitt neu zeichnen. Rückgängig ausprobieren, die gewünschte Fassung übernehmen und exportieren. | Vorher-/Nachher-Bild und Exportversion. Prüfen, ob die kleine Rille neben der Korrektur sichtbar bleibt, die Übergänge sauber sind und die Kontaktkante im Slicer denselben Verlauf zeigt. |
 
 - [ ] Testversion mit `?test=1` öffnen. Das [vorhandene Protokoll](../app/test-log.ts) kann Fotos enthalten. Für die eigene Auswertung lokal aufbewahren. Beobachtungen zu Maß und Passform separat eintragen.
-- [ ] Für den Druck **eine** eindeutig bezeichnete STL auswählen. Messfehler, verlorene Korrektur oder ein Download, der erst nach Anleitung gelingt, gehen mit Bild und Reproduktionsschritten zurück an Schritt 2 bzw. 3.
+- [ ] Für den Druck **eine** eindeutig bezeichnete STL auswählen. Messfehler, verlorene Korrektur oder ein Download, der erst nach Anleitung gelingt, gehen mit Bild und Reproduktionsschritten zurück an Schritt 2 (Maße), 3 (automatische Linie) oder 4 (Handkorrektur).
 
 **Zum Druck freigeben, wenn** der eigene Smartphone-Durchlauf ohne Hilfe gelingt, die geprüfte Kante im richtigen Export steht und die Außenmaße im Slicer mit der Anzeige übereinstimmen.
 
-## 5. Erste Schablone drucken · Projektinhaber
+## 6. Erste Schablone drucken · Projektinhaber
 
 - [ ] Eine Drehschiene aus dem freigegebenen Export bei 100 % drucken. Dateiname, Material, Drucker, Ausrichtung, Druckdauer und Einstellungen notieren. Bei einer automatischen Reparatur erst Ursache und Auswirkung prüfen.
 - [ ] Am kalten Druck mit Messschieber Höhe, Breite, Dicke und ein Griffloch prüfen. Als Startwert für die Beurteilung ±0,5 mm bei den Außenmaßen verwenden. Das ist ein Pilotwert für den Drucker. Die Genauigkeit des STL-Exports wird separat in Schritt 2 geprüft.
-- [ ] Arbeitskante auf Grate und störende Stufen, Griff auf Handhabung mit nassen Händen prüfen. Für einen direkten Trockenvergleich mit einem gebrannten Original eine gesonderte 0-%-Kontur verwenden. Die vergrößerte 12-%-Schiene gehört ans nasse Werkstück.
+- [ ] Die im Trockentest markierten Stellen am Druck wiederfinden. An einer glatten Wand auf fühlbare Stufen prüfen, an einer Rille die ausgeprägte Kontur kontrollieren und den Griff mit nassen Händen beurteilen. Für einen direkten Trockenvergleich mit einem gebrannten Original eine gesonderte 0-%-Kontur verwenden. Die vergrößerte 12-%-Schiene gehört ans nasse Werkstück.
 
 **Zum Werkstattversuch gehören** das beschriftete Werkzeug, das Maßprotokoll und die Freigabe des Drucks. Bei einem Größenfehler zuerst Datei, Einheit, Slicer-Skalierung und Druckergebnis auseinanderhalten.
 
-## 6. An der Drehscheibe prüfen · Atelier
+## 7. An der Drehscheibe prüfen · Atelier
 
 - [ ] Mit dem geplanten Ton zwei bis drei Stücke drehen. Vorher festlegen, welche Partie die Schiene formen soll und welche Abweichung für diese Serie akzeptabel ist.
 - [ ] Höhe, Rand- und Bauchdurchmesser am Original, am nassen Stück und nach dem Brand vergleichen. Festhalten, wo die Kante anliegt, hakt oder Ton aufschiebt. Material, Charge und tatsächlich beobachtete Schwindung notieren.
@@ -61,7 +75,7 @@ Die Änderung betrifft [Konturbearbeitung im Easy-Modus](../app/components/easy/
 
 **Der Verkaufsversuch beginnt, wenn** die Person an der Scheibe die Schiene für die nächste Charge wiederverwenden würde. Vorher-/Nachher-Fotos und das Einverständnis zur späteren Nutzung der Bilder sind dokumentiert, falls diese Bilder veröffentlicht werden sollen.
 
-## 7. Einen Auftrag vollständig erproben · Produkt und Betrieb
+## 8. Einen Auftrag vollständig erproben · Produkt und Betrieb
 
 - [ ] Mit drei bis fünf externen Studios testen, die ein eigenes Musterstück haben. Mindestens einen echten Kaufwunsch zum genannten Preis und die tatsächlich nötige Hilfestellung erfassen. Digitale Datei und physisches Werkzeug getrennt auswerten.
 - [ ] Lieferumfang, Preis, Nutzungsrechte, Lieferländer und Support festlegen. Druckzeit, Ausschuss, Verpackung, Porto, Zahlungsgebühr und persönliche Minuten je Auftrag kalkulieren. Für eine erste internationale Auslieferung englische Anleitung und einen echten Testdownload vorsehen.
@@ -71,7 +85,7 @@ Die Änderung betrifft [Konturbearbeitung im Easy-Modus](../app/components/easy/
 
 **Die Verkaufsprobe ist bestanden, wenn** ein Testkunde vom eigenen Foto bis zur richtigen Datei oder zum Paket kommen kann. Fehlgeschlagene Bestellungen haben einen funktionierenden Supportweg. Der Preis deckt die gemessenen variablen Kosten.
 
-## 8. Website im Webbaukasten bauen, Domain bestellen und starten · Projektinhaber und Entwicklung
+## 9. Website im Webbaukasten bauen, Domain bestellen und starten · Projektinhaber und Entwicklung
 
 - [ ] Markenname final entscheiden, mögliche Namenskonflikte und Domain unmittelbar vor Bestellung erneut prüfen. Erst nach der Kaufentscheidung die Domain auf das eigene Konto registrieren. Zugang, Verlängerung und eine Kontaktadresse einrichten.
 - [ ] Im Webbaukasten eine eigene Kundensite mit festgelegter Template-Version aufsetzen. Der Baukasten liefert die Verkaufsseite, der Generator bleibt die eigenständige Anwendung. Als einfacher Start führt die Hauptdomain zur Website, eine Subdomain ins Tool. Deutsch und Englisch einschließlich Fehlermeldungen, Checkout-Hinweisen und Druckanleitung durchgehen.
