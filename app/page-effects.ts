@@ -1,5 +1,7 @@
 "use client";
 
+import type { EdgeStroke } from "../lib/edge-edit";
+
 import { type RefObject, useEffect } from "react";
 import type { Point } from "../lib/contour";
 import { loadInteractiveSegmenter } from "../lib/interactive-segmenter";
@@ -58,6 +60,7 @@ type UseSegmentationEffectOptions = {
 };
 
 type UseToolGeometryEffectOptions = {
+  strokes: EdgeStroke[];
   anchorEditMode: boolean;
   applyToolGeometryState: (nextState: ToolGeometryState) => void;
   currentAnchorOverride: ManualAnchorOverride | null;
@@ -246,6 +249,7 @@ export const useSegmentationEffect = ({
 };
 
 export const useToolGeometryEffect = ({
+  strokes,
   anchorEditMode,
   applyToolGeometryState,
   currentAnchorOverride,
@@ -266,6 +270,7 @@ export const useToolGeometryEffect = ({
   useEffect(() => {
     applyToolGeometryState(
       buildPreparedToolGeometryState({
+        strokes,
         anchorEditMode,
         currentAnchorOverride,
         currentAnchorsConfirmed,
@@ -284,6 +289,7 @@ export const useToolGeometryEffect = ({
       }),
     );
   }, [
+    strokes,
     anchorEditMode,
     applyToolGeometryState,
     currentAnchorOverride,

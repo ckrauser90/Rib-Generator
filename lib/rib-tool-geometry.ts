@@ -1,3 +1,5 @@
+import { strokeOffset, type PhotoEdgeTransform } from "./edge-edit";
+import { hasClosedSurface } from "./closed-mesh";
 import * as THREE from "three";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import type {
@@ -409,6 +411,7 @@ export const buildRibToolOutline = (
   printFriendliness = 58,
   manualAnchors?: ProfileAnchors | null,
   shapeBoost = 1,
+  photoTransform?: PhotoEdgeTransform,
 ): ToolOutlineResult => {
   if (workProfile.length < 2) {
     return {
@@ -481,16 +484,39 @@ export const buildRibToolOutline = (
   // Formverstärkung (optional): Bögen zwischen Kerben tiefer machen, weil gedrehte und
   // glasierte Gefäße flacher werden als die Rib (docs/decisions.md, R-005). Die Bögen
   // dürfen dabei nicht tiefer ins Material gehen als die übrige Kante.
-  const denseProfile = deepenArcsBetweenNotches(
+  const automatic = deepenArcsBetweenNotches(
     smoothedProfile,
     notches,
     clamp(shapeBoost, 1, MAX_SHAPE_BOOST),
     minimumBackMaterialMm,
   );
-  const provisionalSupportProfile = buildSupportSideProfile(denseProfile, totalWidthMm, []);
-  const holePlan = buildGripHoles(totalWidthMm, totalHeight, denseProfile, provisionalSupportProfile);
+  const photoEdge: Point[] = [];
+  const direction = side === "right" ? 1 : -1;
+  const originX = side === "right" ? profileMinX : profileMaxX;
+  const edited = photoTransform ? automatic.map(point => {
+    const source = photoTransform.toPhoto({
+      x: originX + direction * (totalWidthMm - point.x) / scaleY,
+      y: bounds.minY + point.y / scaleY,
+    });
+    const delta = photoTransform.strokes.reduce((sum, stroke) => sum + strokeOffset(stroke, source.y), 0);
+    const editedPhoto = { x: source.x + delta, y: source.y };
+    photoEdge.push(editedPhoto);
+    if (!delta) return point;
+    const corrected = photoTransform.fromPhoto(editedPhoto);
+    return {
+      x: totalWidthMm - direction * (corrected.x - originX) * scaleY,
+      y: (corrected.y - bounds.minY) * scaleY,
+    };
+  }) : automatic;
+  const backingShift = photoTransform?.strokes.length
+    ? Math.max(0, minimumBackMaterialMm - Math.min(...edited.map(p => p.x)))
+    : 0;
+  const denseProfile = backingShift ? edited.map(p => ({ x: p.x + backingShift, y: p.y })) : edited;
+  const backingWidth = totalWidthMm + backingShift;
+  const provisionalSupportProfile = buildSupportSideProfile(denseProfile, backingWidth, []);
+  const holePlan = buildGripHoles(backingWidth, totalHeight, denseProfile, provisionalSupportProfile);
   const finalProfile = denseProfile.map((point) => ({
-    x: point.x + (holePlan.resolvedWidthMm - totalWidthMm),
+    x: point.x + (holePlan.resolvedWidthMm - backingWidth),
     y: point.y,
   }));
   const finalAnchorHints = mappedAnchorHints
@@ -537,6 +563,7 @@ export const buildRibToolOutline = (
             ...finalProfile.slice(1),
             { x: outerLeftX, y: bottomY },
           ],
+    photoEdge,
     profile: finalProfile,
     workEdge: finalProfile,
     holes,
@@ -779,6 +806,11 @@ export function exportRibOutline(outline: Point[], holes: ToolHole[], thicknessM
   geometry.computeBoundingBox();
   const bb = geometry.boundingBox!;
   geometry.translate(-bb.min.x, -bb.min.y, -bb.min.z);
+
+  if (!hasClosedSurface(geometry.getAttribute("position"))) {
+    geometry.dispose();
+    throw new Error("Die STL-Fläche lässt sich für diese Kontur nicht geschlossen erzeugen. Prüfe Start und Ende oder verringere die Fase.");
+  }
 
   geometry.computeVertexNormals();
 

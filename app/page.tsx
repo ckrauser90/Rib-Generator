@@ -10,6 +10,9 @@ import {
   type AnchorConfirmationState,
   type AnchorOverrideState,
 } from "./anchor-edit-workflow";
+import { EdgeReview } from "./components/EdgeReview";
+import edgeStyles from "./components/edge-review.module.css";
+import type { EdgeStroke } from "../lib/edge-edit";
 import { DesktopRibbon } from "./components/DesktopRibbon";
 import { EasyFlow } from "./components/easy/EasyFlow";
 import { MobileBottomBar, type MobileTab } from "./components/MobileBottomBar";
@@ -50,6 +53,8 @@ import {
   type SegmenterKind,
 } from "./segmenter-choice";
 
+type SideEdits = { strokes: EdgeStroke[]; pins: number[] };
+const NO_EDITS: SideEdits = { strokes: [], pins: [] };
 const DEFAULT_TOOL_WIDTH_MM = 65;
 
 type AnchorSnapshot = {
@@ -107,6 +112,16 @@ export default function Home() {
   );
   const [toolAutoWidened, setToolAutoWidened] = useState(false);
   const [workProfileSide, setWorkProfileSide] = useState<WorkProfileSide>("right");
+  const [photoEdge, setPhotoEdge] = useState<Point[]>([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [edits, setEdits] = useState<{ image: RasterSource | null; left: SideEdits; right: SideEdits }>({
+    image: null, left: NO_EDITS, right: NO_EDITS,
+  });
+  const { strokes, pins } = edits.image === sourceRaster ? edits[workProfileSide] : NO_EDITS;
+  const changeEdits = (next: Partial<SideEdits>) => setEdits(previous => ({
+    ...(previous.image === sourceRaster ? previous : { left: NO_EDITS, right: NO_EDITS }),
+    image: sourceRaster, [workProfileSide]: { ...(previous.image === sourceRaster ? previous[workProfileSide] : NO_EDITS), ...next },
+  }));
   const [curveSmoothing, setCurveSmoothing] = useState(10);
   const [printFriendliness, setPrintFriendliness] = useState(40);
   const [bevelStrength, setBevelStrength] = useState(68);
@@ -221,6 +236,7 @@ export default function Home() {
     setToolHoles,
     setToolOutline,
     setToolProfile,
+    setPhotoEdge,
     setUsableColumns,
   });
 
@@ -277,7 +293,7 @@ export default function Home() {
     [displayWorkProfile, imageAnchors, mode],
   );
   usePreviewCanvasEffect({
-    activeSegment: easyActiveSegment,
+    activeSegment: mode === "easy" && !anchorEditMode && photoEdge.length ? photoEdge : easyActiveSegment,
     canvasRef,
     displayContour,
     displayWorkProfile,
@@ -327,6 +343,7 @@ export default function Home() {
     workProfileSide,
   });
   useToolGeometryEffect({
+    strokes,
     anchorEditMode,
     applyToolGeometryState,
     currentAnchorOverride,
@@ -618,10 +635,24 @@ export default function Home() {
     setEasyStep("fertig");
   };
 
+  const review = imageUrl && profileImageSize && photoEdge.length > 1 && !segmenting ? <>
+    <button className={edgeStyles.open} onClick={() => setReviewOpen(true)}>
+      {mode === "pro" ? "Linie verfeinern" : "Arbeitskante prüfen"}
+    </button>
+    {reviewOpen && <EdgeReview key={imageUrl + workProfileSide} url={imageUrl}
+      width={profileImageSize.width} height={profileImageSize.height} raw={workProfile} edge={photoEdge}
+      editable={mode === "pro"} canUndo={strokes.length > 0}
+      pins={pins} onPins={pins => changeEdits({ pins })}
+      onApply={stroke => changeEdits({ strokes: [...strokes, stroke] })}
+      onUndo={() => changeEdits({ strokes: strokes.slice(0, -1) })} onReset={() => changeEdits(NO_EDITS)}
+      onClose={() => setReviewOpen(false)} />}
+  </> : null;
+
   if (mode === "easy") {
     const contourReady = workProfile.length > 1;
     return (
       <EasyFlow
+        review={review}
         step={easyStep}
         onBack={() => {
           if (easyStep === "kontur") testLog.finish("neues-foto");
@@ -723,8 +754,8 @@ export default function Home() {
             image: sourceRaster,
             imageSize: profileImageSize,
             contour: displayContour,
-            profile: displayWorkProfile,
-            segment: easyActiveSegment,
+            profile: workProfile,
+            segment: photoEdge,
           },
           bevelStrength,
           blockedReason: toolOutline.length > 1 ? geometryValidation.errors[0]?.message ?? null : null,
@@ -736,9 +767,11 @@ export default function Home() {
           toolHoles,
           toolOutline,
           workProfileSide,
+          downloadStatus: status,
           onDownload: () => {
-            testLog.annotate({ stlExported: true });
-            handleDownload();
+            const downloaded = handleDownload();
+            if (downloaded) testLog.annotate({ stlExported: true });
+            return downloaded;
           },
           onNewPhoto: () => setEasyStep("foto"),
           onOpenPro: () => switchMode("pro"),
@@ -791,7 +824,7 @@ export default function Home() {
       )}
 
       <div className={styles.workArea}>
-        <PhotoPanel {...photoPanelProps} />
+        <PhotoPanel {...photoPanelProps}>{review}</PhotoPanel>
 
         <ProfilePanel
           anchorEditMode={anchorEditMode}

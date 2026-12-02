@@ -125,31 +125,21 @@ export const getProfileBounds = (profile: Point[]) => {
   return { minX, maxX, minY, maxY };
 };
 
-export const applyHorizontalCorrection = (profile: Point[], angleDeg: number) => {
-  if (profile.length < 2 || Math.abs(angleDeg) < 0.01) {
-    return profile.slice();
-  }
-
+export function profileRotation(profile: Point[], angleDeg: number) {
   const bounds = getProfileBounds(profile);
-  if (!bounds) {
-    return profile.slice();
-  }
-
-  const centerX = (bounds.minX + bounds.maxX) / 2;
-  const centerY = (bounds.minY + bounds.maxY) / 2;
-  const angleRad = (angleDeg * Math.PI) / 180;
-  const cos = Math.cos(angleRad);
-  const sin = Math.sin(angleRad);
-
-  return profile.map((point) => {
-    const dx = point.x - centerX;
-    const dy = point.y - centerY;
-    return {
-      x: centerX + dx * cos - dy * sin,
-      y: centerY + dx * sin + dy * cos,
-    };
+  const cx = bounds ? (bounds.minX + bounds.maxX) / 2 : 0;
+  const cy = bounds ? (bounds.minY + bounds.maxY) / 2 : 0;
+  const radians = (Math.abs(angleDeg) < 0.01 ? 0 : angleDeg) * Math.PI / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const rotate = (p: Point, s: number) => radians === 0 ? p : ({
+    x: cx + (p.x - cx) * cos - (p.y - cy) * s,
+    y: cy + (p.x - cx) * s + (p.y - cy) * cos,
   });
-};
+  return { fromPhoto: (p: Point) => rotate(p, sin), toPhoto: (p: Point) => rotate(p, -sin) };
+}
+
+export const applyHorizontalCorrection = (profile: Point[], angleDeg: number) =>
+  profile.map(profileRotation(profile, angleDeg).fromPhoto);
 
 export const buildSvgPath = (points: Point[]) => {
   if (points.length === 0) return "";

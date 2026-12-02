@@ -6,15 +6,43 @@ const path = require('node:path');
 async function measure(page) {
   await page.goto(new URL('/?test=1', process.argv[2] ?? 'http://127.0.0.1:3006').href);
   const field = id => page.getByTestId(id);
-  await field('easy-upload-input').setInputFiles(path.join(__dirname, '../tests/fixtures/segmentation/real/10_Tasse_h71.jpeg'));
+  const blue = process.argv[4] === 'rille';
+  const fixture = blue ? 'bubble/tasse-1.jpg' : 'real/10_Tasse_h71.jpeg';
+  await field('easy-upload-input').setInputFiles(path.join(__dirname, '../tests/fixtures/segmentation', fixture));
   await expect(field('easy-contour-status')).toHaveText('Kontur erkannt', {timeout: 90000});
-  console.log(await field('easy-side-toggle').innerText(), await field('easy-material-toggle').innerText());
+  if (!(await field('easy-side-toggle').innerText()).includes('rechts')) await field('easy-side-toggle').click();
+  if (blue) {
+    await field('easy-material-toggle').click();
+    await field('easy-shrinkage-preset').selectOption('none');
+  }
+  console.log(fixture, await field('easy-side-toggle').innerText(), await field('easy-material-toggle').innerText());
   await field('easy-height-input').fill('71');
   await field('easy-height-input').press('Enter');
   await field('easy-height-confirmed').check();
   await field('easy-create-button').click();
-  const [download] = await Promise.all([page.waitForEvent('download'), field('easy-download-button').click()]);
   const folder = process.argv[3] ?? 'test-results/reference-cup';
+  const automatic = await measureDownload(page, folder);
+  await field('easy-pro-link').click();
+  await page.getByRole('button', { name: 'Linie verfeinern' }).click();
+  const dialog = page.getByRole('dialog');
+  const svg = dialog.getByTestId('edge-editor-image');
+  const point = await svg.locator('polyline').evaluate(curve => {
+    const p = curve.getPointAtLength(curve.getTotalLength() * 0.45).matrixTransform(curve.getScreenCTM());
+    return { x: p.x, y: p.y };
+  });
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x - 6, point.y, { steps: 4 });
+  await page.mouse.up();
+  await dialog.getByRole('button', { name: 'Übernehmen' }).click();
+  await dialog.getByRole('button', { name: 'Schließen' }).click();
+  await field('easy-mode-button').click();
+  const edited = await measureDownload(page, path.join(folder, 'handkorrektur'));
+  assert.ok(!automatic.equals(edited), 'Confirmed adjustment must reach the STL');
+}
+
+async function measureDownload(page, folder) {
+  const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('easy-download-button').click()]);
   await fs.mkdir(folder, { recursive: true });
   const file = path.join(folder, download.suggestedFilename());
   await download.saveAs(file);
@@ -50,6 +78,7 @@ async function measure(page) {
   assert.equal(rounded[2], 4.2);
   assert.equal(download.suggestedFilename(), `Rib_${rounded.join('x')}mm.stl`);
   await expect(page.locator('dl dd')).toHaveText(rounded.map(value => value.toLocaleString('de-DE') + ' mm'));
+  return bytes;
 }
 
 async function main() {

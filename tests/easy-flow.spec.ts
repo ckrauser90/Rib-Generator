@@ -167,3 +167,116 @@ test("mobile anchor edits can be undone and reset without losing the measured he
   await expect(page.getByTestId("easy-undo")).toBeDisabled();
   await expect(page.getByTestId("easy-height-confirmed")).toBeChecked();
 });
+
+test("photo edge edits survive mode switches and stay bound to the photo and side", async ({ page }) => {
+  await uploadAndWaitForContour(page);
+  await page.getByTestId("easy-create-button").click();
+  async function bytes() {
+    const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
+    return readStl(download);
+  }
+  const automatic = await bytes();
+  await page.getByTestId("easy-pro-link").click();
+  await page.getByRole("button", { name: "Linie verfeinern" }).click();
+  const dialog = page.getByRole("dialog");
+  const svg = page.getByTestId("edge-editor-image");
+  async function position(fraction: number) {
+    return svg.evaluate((node, fraction) => {
+      const curve = node.querySelector("polyline")!;
+      const point = curve.getPointAtLength(curve.getTotalLength() * fraction).matrixTransform(curve.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    }, fraction);
+  }
+  await dialog.getByRole("button", { name: "Rille fixieren" }).click();
+  const pin = await position(.58);
+  await page.mouse.click(pin.x, pin.y);
+  await expect(svg.locator("circle")).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Punkt ziehen" }).click();
+  const point = await position(.46);
+  await page.mouse.move(point.x, point.y);
+  await page.mouse.down();
+  await page.mouse.move(point.x + 12, point.y);
+  await page.mouse.up();
+  await dialog.getByRole("button", { name: "Übernehmen" }).click();
+  await dialog.getByRole("button", { name: "Abschnitt nachzeichnen" }).click();
+  const trace = await position(.52);
+  await page.mouse.move(trace.x, trace.y);
+  await page.mouse.down();
+  await page.mouse.move(trace.x - 4, trace.y + 16, { steps: 6 });
+  await page.mouse.up();
+  await dialog.getByRole("button", { name: "Verwerfen" }).click();
+  await dialog.getByRole("button", { name: "Schließen" }).click();
+  await page.getByTestId("easy-mode-button").click();
+  const edited = await bytes();
+  expect(edited.equals(automatic)).toBe(false);
+  await page.getByTestId("easy-pro-link").click();
+  await page.getByRole("button", { name: "Linie verfeinern" }).click();
+  await dialog.getByRole("button", { name: "Rückgängig" }).click();
+  await dialog.getByRole("button", { name: "Schließen" }).click();
+  await page.getByTestId("easy-mode-button").click();
+  expect((await bytes()).equals(automatic)).toBe(true);
+});
+
+test.describe("touch correction", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("accept a redrawn section and isolate it by side and photo", async ({ page }) => {
+    await uploadAndWaitForContour(page);
+    await page.getByTestId("easy-create-button").click();
+    await page.getByTestId("easy-pro-link").click();
+    const open = page.getByRole("button", { name: "Linie verfeinern" });
+    await open.click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Zoom").fill("3");
+    await dialog.getByRole("button", { name: "Abschnitt nachzeichnen" }).tap();
+    const svg = page.getByTestId("edge-editor-image");
+    const line = svg.locator("polyline");
+    const initial = await line.getAttribute("points");
+    const point = await svg.evaluate(node => {
+      const curve = node.querySelector("polyline")!;
+      const box = (node as SVGSVGElement).viewBox.baseVal;
+      const y = box.y + box.height / 2;
+      const samples = Array.from(curve.points);
+      const nearest = samples.reduce((a, b) => Math.abs(a.y - y) < Math.abs(b.y - y) ? a : b);
+      const p = nearest.matrixTransform(curve.getScreenCTM()!);
+      return { x: p.x, y: p.y };
+    });
+    const touch = await page.context().newCDPSession(page);
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    for (let i = 1; i <= 5; i++) {
+      await touch.send("Input.dispatchTouchEvent", {
+        type: "touchMove", touchPoints: [{ x: point.x + i, y: point.y + i * 4 }],
+      });
+    }
+    await expect(dialog.locator('svg[aria-hidden="true"]')).toBeVisible();
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await dialog.getByRole("button", { name: "Vor Änderung" }).tap();
+    await expect(line).toHaveAttribute("points", initial!);
+    await dialog.getByRole("button", { name: "Arbeitskante", exact: true }).tap();
+    await expect(line).not.toHaveAttribute("points", initial!);
+    await dialog.getByRole("button", { name: "Übernehmen" }).tap();
+    await dialog.getByRole("button", { name: "Schließen" }).tap();
+
+    const left = page.getByTestId("side-left-button"), right = page.getByTestId("side-right-button");
+    const firstLeft = await left.getAttribute("aria-pressed");
+    const other = firstLeft === "true" ? right : left;
+    const original = firstLeft === "true" ? left : right;
+    await other.dispatchEvent("click");
+    await open.click();
+    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Schließen" }).tap();
+    await original.dispatchEvent("click");
+    await open.click();
+    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeEnabled();
+    await dialog.getByRole("button", { name: "Schließen" }).tap();
+    await page.getByTestId("easy-mode-button").dispatchEvent("click");
+    await page.getByRole("button", { name: "Neues Foto" }).click();
+    await page.getByTestId("easy-upload-input").setInputFiles(fixturePath);
+    await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
+    await page.getByTestId("easy-height-confirmed").check();
+    await page.getByTestId("easy-create-button").click();
+    await page.getByTestId("easy-pro-link").click();
+    await open.click();
+    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeDisabled();
+  });
+});

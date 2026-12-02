@@ -7,6 +7,7 @@
 // derselbe wie im Pro-Modus, ein Wechsel verliert also nichts.
 // Layout: am Telefon eine Spalte, ab 60rem Bild links und Bedienung rechts (easy.module.css).
 
+import type { ReactNode } from "react";
 import type { EasyStep } from "../../easy-flow";
 import { ContourStep, type ContourStepProps } from "./ContourStep";
 import { DoneStep, type DoneStepProps } from "./DoneStep";
@@ -17,6 +18,7 @@ import type { TestLog } from "../../test-log";
 import styles from "./easy.module.css";
 
 type EasyFlowProps = {
+  review: ReactNode;
   step: EasyStep;
   contour: ContourStepProps;
   done: DoneStepProps;
@@ -27,7 +29,7 @@ type EasyFlowProps = {
   testLog?: TestLog;
 };
 
-export function EasyFlow({ step, contour, done, photo, onBack, onOpenPro, testLog }: EasyFlowProps) {
+export function EasyFlow({ review, step, contour, done, photo, onBack, onOpenPro, testLog }: EasyFlowProps) {
   return (
     <main className={styles.easy} data-testid="easy-flow" data-step={step}>
       <header className={styles.header}>
@@ -63,6 +65,7 @@ export function EasyFlow({ step, contour, done, photo, onBack, onOpenPro, testLo
         {step === "foto" && <PhotoStep {...photo} />}
         {step === "kontur" && <ContourStep {...contour} />}
         {step === "fertig" && <DoneStep {...done} />}
+        {step !== "foto" && review}
       </div>
     </main>
   );

@@ -27,7 +27,7 @@ Der Test lädt das Foto über die Oberfläche, wertet alle Dreiecke der herunter
 - Mittlere Rille rechts an `bubble/tasse-1.jpg`. Die gebrannte Gesamthöhe ist offen.
 - Einfache Schale mit Schatten an `real/03_Schale_h40.jpeg`.
 
-Die Pfade beziehen sich auf `tests/fixtures/segmentation/`. Für die Bildbeurteilung wird das gebrannte Maß mit 0 % Schwindung verwendet. Für die Rillentasse wurde ausschließlich für den Bildvergleich eine vorläufige Referenzhöhe von 71 mm eingesetzt. Die endgültige Toleranz für Lage und Tiefe der Rille wird nach Rückmeldung zum Original festgelegt.
+Die Pfade beziehen sich auf `tests/fixtures/segmentation/`. Für die Bildbeurteilung wird das gebrannte Maß mit 0 % Schwindung verwendet. Die gebrannte Höhe der blauen Rillentasse ist unbekannt. Für die Simulation der Rille verwenden wir 71 mm Referenzhöhe. Lage und Tiefe am Original bleiben damit in absoluten Millimetern unbestimmt.
 
 [Vergrößerte Ausschnitte am Originalfoto ansehen](referenzen/Konturvergleich.png)
 
@@ -39,4 +39,17 @@ Die zweite Spalte zeigt das seitliche Profil der MediaPipe-Erkennung mit der bes
 | B · Schulter | Größter horizontaler Versatz der Arbeitskante zur erkannten Kante 0,077 mm |
 | C · Rille | Größter horizontaler Versatz 1,87 Bildpixel bei 1500 × 2000 Pixeln |
 
-Diese Zahlen messen die Wirkung der Aufbereitung. Für die Abnahme sind die am Foto freigegebene Sollkante, die gebrannte Höhe der gerillten Tasse sowie die zulässigen Abweichungen für Schulter und Rille offen.
+Die türkisen Linien in B und C sind als Sollkanten freigegeben. Die vereinbarte digitale Toleranz beträgt 0,2 mm. Der Regressionstest arbeitet mit den Bildkoordinaten der freigegebenen Linien, der ursprünglichen sowie halbierten Abtastung und den beiden Arbeitsseiten. Für die Rille bezieht sich die Umrechnung auf die deklarierte Simulationshöhe. Der Kerbenschutz und die bisherigen Glättungswerte bestehen den Vergleich.
+
+## Handkorrektur und Druckprüfung
+
+Im Pro-Modus öffnet **Linie verfeinern** die Arbeitskante am Foto. **Punkt ziehen** korrigiert einen kleinen Versatz. Für **Abschnitt nachzeichnen** auf der Linie beginnen und der sichtbaren Außenkante folgen. Die Arbeitskante lässt sich mit der Rohkontur und während der Bearbeitung mit der vorherigen Fassung vergleichen. **Rille fixieren** schützt die gewählte Stelle bei folgenden Korrekturen. Übernommene Änderungen gehören zu Foto und Seite und gelten für 2D, 3D und STL.
+
+Der Referenztest lädt je Foto die automatisch erzeugte und eine von Hand korrigierte STL herunter. Der optionale dritte Parameter `rille` wählt das blaue Foto mit 71 mm Simulationshöhe und 0 % Schwindung. Für jeden Download prüft der Test Außenmaße, Dateiname und geschlossene Kanten. Die Anwendung prüft beim Export außerdem, ob benachbarte Dreiecke die gemeinsame Kante in entgegengesetzter Richtung verwenden.
+
+| Referenz | Außenmaße X × Y × Z in mm | Cura-Schichten automatisch | Cura-Schichten handkorrigiert |
+|---|---|---:|---:|
+| 71-mm-Tasse, 12 % | 64,9 × 4,2 × 69,4 | 347 | 347 |
+| Gerillte Tasse, 71 mm simuliert, 0 % | 65,0 × 4,2 × 61,1 | 306 | 306 |
+
+CuraEngine 5.0.0, generisches FDM-Profil, Exportausrichtung stehend, Maßstab 100 %, Düse 0,4 mm, Schichthöhe und erste Schicht 0,2 mm, Linienbreite 0,4 mm, drei Wandlinien, Brim und Stützmaterial aktiviert. In allen vier Slicer-Ergebnissen enthält jede Schicht Extrusionsbewegungen für die Außenwand. Ob die Schiene auf dem eigenen Drucker haftet, die Rille sauber herauskommt und die Kante am Ton passt, wird beim Probedruck und Werkstattversuch geprüft.

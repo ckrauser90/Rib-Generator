@@ -57,6 +57,7 @@ type UsePageSessionActionsOptions = {
   setToolAutoWidened: Dispatch<SetStateAction<boolean>>;
   setToolHoles: Dispatch<SetStateAction<ToolHole[]>>;
   setToolOutline: Dispatch<SetStateAction<Point[]>>;
+  setPhotoEdge: Dispatch<SetStateAction<Point[]>>;
   setToolProfile: Dispatch<SetStateAction<Point[]>>;
   setUsableColumns: Dispatch<SetStateAction<number>>;
 };
@@ -95,9 +96,11 @@ export const usePageSessionActions = ({
   setToolHoles,
   setToolOutline,
   setToolProfile,
+  setPhotoEdge,
   setUsableColumns,
 }: UsePageSessionActionsOptions) => {
   const applyToolGeometryState = useCallback((nextState: ToolGeometryState) => {
+    setPhotoEdge(nextState.photoEdge ?? []);
     setToolProfile(nextState.toolProfile);
     setToolOutline(nextState.toolOutline);
     setToolHoles(nextState.toolHoles);
@@ -111,6 +114,7 @@ export const usePageSessionActions = ({
     setToolHoles,
     setToolOutline,
     setToolProfile,
+    setPhotoEdge,
   ]);
 
   const clearToolGeometry = useCallback(

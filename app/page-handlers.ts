@@ -422,19 +422,27 @@ export const usePageHandlers = ({
   const handleDownload = () => {
     if (!sourceRaster || !currentAnchorsConfirmed || anchorEditMode || toolOutline.length < 3) {
       setStatus(pageText.downloadNeedsContour);
-      return;
+      return false;
     }
     if (!geometryValidation.valid) {
       setStatus(geometryValidation.errors[0]?.message ?? pageText.geometryNotExportable);
-      return;
+      return false;
     }
 
-    const { buffer, dimensions } = exportRibOutline(toolOutline, toolHoles, thicknessMm, bevelStrength);
+    let stl;
+    try {
+      stl = exportRibOutline(toolOutline, toolHoles, thicknessMm, bevelStrength);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : pageText.geometryNotExportable);
+      return false;
+    }
+    const { buffer, dimensions } = stl;
     triggerBrowserDownload({
       blob: new Blob([buffer], { type: "model/stl" }),
       fileName: stlFileName(dimensions.height, dimensions.width, dimensions.thickness),
     });
     setStatus(pageText.stlExported);
+    return true;
   };
 
   const createDiagnosticsSnapshot = () =>
