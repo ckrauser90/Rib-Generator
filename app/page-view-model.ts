@@ -40,6 +40,8 @@ type UsePageViewModelOptions = {
   segmenting: boolean;
   sourceRaster: RasterSource | null;
   status: string;
+  manualActive: boolean;
+  gripHolesEnabled: boolean;
   toolHoles: ToolHole[];
   toolOutline: Point[];
   toolProfile: Point[];
@@ -91,6 +93,8 @@ export const usePageViewModel = ({
   segmenting,
   sourceRaster,
   status,
+  manualActive,
+  gripHolesEnabled,
   toolHoles,
   toolOutline,
   toolProfile,
@@ -181,8 +185,8 @@ export const usePageViewModel = ({
 
   const feedbackTone = getFeedbackTone(status);
   const geometryValidation = useMemo(
-    () => validateToolGeometry(toolOutline, toolProfile, toolHoles),
-    [toolHoles, toolOutline, toolProfile],
+    () => validateToolGeometry(toolOutline, toolProfile, toolHoles, gripHolesEnabled),
+    [toolHoles, toolOutline, toolProfile, gripHolesEnabled],
   );
   const shouldShowGeometryValidation = markerConfirmed && toolOutline.length > 1;
   const canFineTune =
@@ -215,7 +219,7 @@ export const usePageViewModel = ({
   const footerNote = getFooterNote({
     anchorEditMode,
     currentAnchorsConfirmed,
-    hasPromptPoint: Boolean(promptPoint),
+    hasPromptPoint: manualActive || Boolean(promptPoint),
     hasSourceRaster: Boolean(sourceRaster),
     validationError: shouldShowGeometryValidation
       ? geometryValidation.errors[0]?.message ?? null

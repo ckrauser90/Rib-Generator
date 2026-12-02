@@ -2,7 +2,7 @@
 
 // Schritt 3: Die fertige Rib als 3D-Modell, Maße und STL-Download (Entwurf A3).
 //
-// Alles Weitere (Glättung, Fase, Breite, Dicke, Formverstärkung) liegt im Pro-Modus.
+// Alles Weitere (Glättung, Fase, Dicke, Formverstärkung) liegt im Pro-Modus.
 // Kann die STL nicht erzeugt werden, steht der Grund direkt über dem Knopf.
 
 import { useMemo, useState } from "react";
@@ -15,6 +15,12 @@ import { formatMm } from "../../shrinkage";
 import styles from "./easy.module.css";
 
 export type DoneStepProps = {
+  review: React.ReactNode;
+  gripControl: React.ReactNode;
+  widthInput: string;
+  onWidthInput: (width: string) => void;
+  onWidthCommit: (width: string) => void;
+  toolAutoWidened: boolean;
   comparison: PhotoComparisonData;
   bevelStrength: number;
   blockedReason: string | null;
@@ -33,6 +39,12 @@ export type DoneStepProps = {
 };
 
 export function DoneStep({
+  review,
+  gripControl,
+  widthInput,
+  onWidthInput,
+  onWidthCommit,
+  toolAutoWidened,
   comparison,
   bevelStrength,
   blockedReason,
@@ -87,6 +99,19 @@ export function DoneStep({
       </div>
 
       <div className={styles.controls}>
+        <div className={styles.card}>
+          <div className={styles.heightRow}>
+            <label htmlFor="easy-width">Gewünschte Breite</label>
+            <div className={styles.heightValue}>
+              <input id="easy-width" type="number" inputMode="decimal" min="35" max="120" step="0.5"
+                value={widthInput} onChange={event => onWidthInput(event.target.value)}
+                onBlur={event => onWidthCommit(event.currentTarget.value)}
+                onKeyDown={event => { if (event.key === "Enter") event.currentTarget.blur(); }} /> mm
+            </div>
+          </div>
+          {gripControl}
+          {toolAutoWidened && <span className={styles.muted}>Die Gefäßkontur und der nötige Materialrand ergeben eine größere Breite.</span>}
+        </div>
         {dimensions && <dl className={styles.tiles} aria-label="Werkzeugaußenmaße">
           <div><dt>Werkzeughöhe</dt><dd data-testid="easy-rib-height">{formatMm(dimensions.height)}</dd></div>
           <div><dt>Breite</dt><dd>{formatMm(dimensions.width)}</dd></div>
@@ -104,6 +129,7 @@ export function DoneStep({
 
         {dimensions && <p className={styles.downloadHint} data-testid="easy-download-name">{stlFileName(dimensions.height, dimensions.width, dimensions.thickness)}<br /><span>Im Slicer: Millimeter · 100 % Größe</span></p>}
 
+        {review}
         <button type="button" className={styles.proCard} onClick={onOpenPro} data-testid="easy-pro-button">
           <span className={styles.proIcon} aria-hidden>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
@@ -112,7 +138,7 @@ export function DoneStep({
           </span>
           <span className={styles.proText}>
             <strong>Details anpassen</strong>
-            <span className={styles.muted}>Glättung, Fase, Breite, Dicke, Formverstärkung</span>
+            <span className={styles.muted}>Glättung, Fase, Dicke, Formverstärkung</span>
           </span>
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><polyline points="9 18 15 12 9 6" /></svg>
         </button>

@@ -1820,3 +1820,6 @@
     font-weight: 600;
   }
 }
+
+.gripControl { display: inline-flex; align-items: center; gap: .6rem; min-height: 44px; cursor: pointer; }
+.gripControl input { width: 18px; height: 18px; accent-color: #43563e; }

@@ -176,8 +176,7 @@ test("photo edge edits survive mode switches and stay bound to the photo and sid
     return readStl(download);
   }
   const automatic = await bytes();
-  await page.getByTestId("easy-pro-link").click();
-  await page.getByRole("button", { name: "Linie verfeinern" }).click();
+  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
   const dialog = page.getByRole("dialog");
   const svg = page.getByTestId("edge-editor-image");
   async function position(fraction: number) {
@@ -206,7 +205,6 @@ test("photo edge edits survive mode switches and stay bound to the photo and sid
   await page.mouse.up();
   await dialog.getByRole("button", { name: "Verwerfen" }).click();
   await dialog.getByRole("button", { name: "Schließen" }).click();
-  await page.getByTestId("easy-mode-button").click();
   const edited = await bytes();
   expect(edited.equals(automatic)).toBe(false);
   await page.getByTestId("easy-pro-link").click();
@@ -242,10 +240,13 @@ test.describe("touch correction", () => {
       return { x: p.x, y: p.y };
     });
     const touch = await page.context().newCDPSession(page);
-    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x + 30, y: point.y }] });
+    const loupe = dialog.locator('svg[aria-hidden="true"]');
+    await expect(loupe.locator("circle")).toBeVisible();
+    await expect(loupe.locator("path")).toBeVisible();
     for (let i = 1; i <= 5; i++) {
       await touch.send("Input.dispatchTouchEvent", {
-        type: "touchMove", touchPoints: [{ x: point.x + i, y: point.y + i * 4 }],
+        type: "touchMove", touchPoints: [{ x: point.x + 30 + i, y: point.y + i * 8 }],
       });
     }
     await expect(dialog.locator('svg[aria-hidden="true"]')).toBeVisible();
@@ -270,6 +271,10 @@ test.describe("touch correction", () => {
     await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Schließen" }).tap();
     await page.getByTestId("easy-mode-button").dispatchEvent("click");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"), page.getByTestId("easy-download-button").click(),
+    ]);
+    expect(inspectBinaryStl(await readStl(download)).dimensions[1]).toBeCloseTo(4.2, 2);
     await page.getByRole("button", { name: "Neues Foto" }).click();
     await page.getByTestId("easy-upload-input").setInputFiles(fixturePath);
     await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
@@ -279,4 +284,82 @@ test.describe("touch correction", () => {
     await open.click();
     await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeDisabled();
   });
+});
+
+test("the native gallery picker decodes an iPhone HEIC and recovers from an unreadable file", async ({ page }) => {
+  await page.goto("/?e2eMockSegmenter=1");
+  const input = page.getByLabel("Foto aus Galerie oder Datei wählen");
+  await input.setInputFiles({ name: "broken.jpg", mimeType: "image/jpeg", buffer: Buffer.from("broken") });
+  await expect(page.getByRole("status")).toContainText("konnte nicht geöffnet werden");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), input.click()]);
+  await chooser.setFiles(path.join(__dirname, "fixtures", "sample-cup.heic"));
+  await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
+});
+
+test("photo paste, narrow dimensions and optional bores reach the downloadable STL", async ({ page }) => {
+  await page.goto("/?e2eMockSegmenter=1");
+  await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 220;
+    canvas.height = 280;
+    const blob = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], "cup.png", { type: blob.type }));
+    document.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+  });
+  await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
+  await expect(page.getByRole("button", { name: "Kontur von Hand verfeinern" })).toBeVisible();
+  await page.getByTestId("easy-height-confirmed").check();
+  await page.getByTestId("easy-create-button").click();
+  const width = page.getByLabel("Gewünschte Breite");
+  await expect(width).toHaveValue("40");
+  const holes = page.getByRole("checkbox", { name: "Zwei Grifflöcher" });
+  await expect(holes).toBeChecked();
+  const download = async () => {
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
+    return readStl(file);
+  };
+  const enabled = await download();
+  expect(inspectBinaryStl(enabled).dimensions[0]).toBeCloseTo(40, 0);
+  await holes.uncheck();
+  const solid = await download();
+  expect(inspectBinaryStl(solid).triangleCount).toBeLessThan(inspectBinaryStl(enabled).triangleCount);
+  await page.getByTestId("easy-pro-link").click();
+  await expect(page.getByTestId("rib-profile-svg").locator("circle")).toHaveCount(0);
+  await holes.check();
+  await expect(page.getByTestId("rib-profile-svg").locator("circle")).toHaveCount(2);
+  await page.getByTestId("easy-mode-button").click();
+  expect((await download()).equals(enabled)).toBe(true);
+  await width.fill("35");
+  await width.press("Enter");
+  expect(inspectBinaryStl(await download()).dimensions[0]).toBeCloseTo(35, 0);
+});
+
+test("a contour can be set and exported while the model is unavailable", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Worker", { value: class { postMessage() {} terminate() {} } });
+  });
+  await page.goto("/");
+  await page.getByTestId("easy-upload-input").setInputFiles(fixturePath);
+  await page.getByRole("button", { name: "Kontur von Hand setzen" }).click();
+  const svg = page.getByLabel("Gefäßkante im Foto setzen");
+  const points = await svg.evaluate(node => {
+    const element = node as SVGSVGElement;
+    const { width, height } = element.viewBox.baseVal;
+    return [[0.35, 0.18], [0.30, 0.5], [0.32, 0.85]].map(([x, y]) => {
+      const point = new DOMPoint(x * width, y * height).matrixTransform(element.getScreenCTM()!);
+      return { x: point.x, y: point.y };
+    });
+  });
+  for (const point of points) await page.mouse.click(point.x, point.y);
+  await page.getByLabel("Gefäßseite").selectOption("left");
+  await page.getByRole("button", { name: "Kontur übernehmen" }).click();
+  await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur von Hand gesetzt");
+  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
+  await expect(page.getByRole("button", { name: "Abschnitt nachzeichnen" })).toBeVisible();
+  await page.getByRole("button", { name: "Schließen" }).click();
+  await page.getByTestId("easy-height-confirmed").check();
+  await page.getByTestId("easy-create-button").click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
+  expect(inspectBinaryStl(await readStl(file)).dimensions[2]).toBeCloseTo(120 / .88, 1);
 });

@@ -6,6 +6,7 @@ import { Rib3DPreview } from "../rib-3d-preview";
 import type { Point, ToolHole } from "../../lib/contour";
 
 type Preview3DPanelProps = {
+  gripControl: React.ReactNode;
   bevelStrength: number;
   mobileActive: boolean;
   thicknessMm: number;
@@ -14,6 +15,7 @@ type Preview3DPanelProps = {
 };
 
 export function Preview3DPanel({
+  gripControl,
   bevelStrength,
   mobileActive,
   thicknessMm,
@@ -28,6 +30,7 @@ export function Preview3DPanel({
         </svg>
         3D-Vorschau
       </span>
+      {gripControl}
       <div className={`${styles.previewWrap} ${styles.previewWrap3d}`} data-testid="rib-3d-shell">
         {toolOutline.length > 1 ? (
           <Rib3DPreview

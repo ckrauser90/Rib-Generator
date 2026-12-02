@@ -117,3 +117,25 @@ test("deep relief retains its scale when the requested backing is too narrow", (
   expect(tool.autoWidened).toBe(true);
   expect(Math.abs(tool.workEdge[0].x - tool.workEdge.at(-1)!.x)).toBeCloseTo(100, 2);
 });
+
+test("both grip bores pass through the preview and STL only when enabled", () => {
+  const profile = Array.from({ length: 81 }, (_, y) => ({ x: 16, y }));
+  const withHoles = buildRibToolOutline(profile, 100, 100, 40, 80);
+  const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+  for (const enabled of [true, false]) {
+    const tool = buildRibToolOutline(profile, 100, 100, 40, 80, "right", undefined, 58, null, 1, undefined, enabled);
+    expect(tool.holes.length).toBe(enabled ? 2 : 0);
+    const preview = createRibExtrudeGeometry(tool.outline, tool.holes, 4.2);
+    const stl = new STLLoader().parse(createExtrudedStl(profile, 100, 100, 40, 80, 4.2, "right", undefined, 58, null, 68, 1, enabled));
+    const minX = Math.min(...tool.outline.map(p => p.x));
+    for (const { center } of withHoles.holes) {
+      const previewRay = new THREE.Raycaster(new THREE.Vector3(center.x, -center.y, 20), new THREE.Vector3(0, 0, -1));
+      const printRay = new THREE.Raycaster(new THREE.Vector3(center.x - minX, 20, 80 - center.y), new THREE.Vector3(0, -1, 0));
+      expect(previewRay.intersectObject(new THREE.Mesh(preview, material)).length === 0).toBe(enabled);
+      expect(printRay.intersectObject(new THREE.Mesh(stl, material)).length === 0).toBe(enabled);
+    }
+    preview.dispose();
+    stl.dispose();
+  }
+  material.dispose();
+});

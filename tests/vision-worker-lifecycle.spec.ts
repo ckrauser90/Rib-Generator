@@ -1,19 +1,20 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 
-test("uploading before worker initialization finishes restarts recognition", async ({ page }) => {
+test("uploading before worker initialization finishes reuses the pending worker", async ({ page }) => {
   await page.addInitScript(() => {
     let count = 0;
     class DelayedWorker {
       onmessage: ((event: { data: unknown }) => void) | null = null;
       onerror: (() => void) | null = null;
       private stopped = false;
-      private first = ++count === 1;
-      constructor() { document.documentElement.dataset.visionWorkers = String(count); }
+      constructor() { document.documentElement.dataset.visionWorkers = String(++count); }
       terminate() { this.stopped = true; }
       postMessage(data: { id: number; image?: ImageBitmap }) {
-        // The first worker deliberately never finishes loading the model.
-        if (this.first) return;
+        if (!data.image) {
+          window.addEventListener("test-model-ready", () => this.onmessage?.({ data: { id: data.id } }), { once: true });
+          return;
+        }
         const width = data.image?.width ?? 0;
         const height = data.image?.height ?? 0;
         data.image?.close();
@@ -36,8 +37,10 @@ test("uploading before worker initialization finishes restarts recognition", asy
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("data-vision-workers", "1");
   await page.getByTestId("easy-upload-input").setInputFiles(path.join(__dirname, "fixtures", "sample-cup.svg"));
+  await expect(page.getByTestId("easy-contour-status")).toHaveText("Erkennung wird geladen …");
+  await page.evaluate(() => window.dispatchEvent(new Event("test-model-ready")));
   await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
-  await expect(page.locator("html")).toHaveAttribute("data-vision-workers", "2");
+  await expect(page.locator("html")).toHaveAttribute("data-vision-workers", "1");
   await expect(page.getByTestId("easy-create-button")).toBeDisabled();
   await page.getByTestId("easy-height-confirmed").check();
   await expect(page.getByTestId("easy-create-button")).toBeEnabled();

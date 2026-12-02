@@ -15,6 +15,7 @@ import type { ProfileAnchors, WorkProfileSide } from "../../lib/contour";
 
 export type PhotoPanelProps = {
   children?: ReactNode;
+  uploadMessage?: string;
   anchorEditMode: boolean;
   canEditAnchors: boolean;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -48,6 +49,7 @@ export type PhotoPanelProps = {
 
 export function PhotoPanel({
   children,
+  uploadMessage,
   anchorEditMode,
   canEditAnchors,
   canvasRef,
@@ -141,7 +143,7 @@ export function PhotoPanel({
           </div>
         )}
 
-        {hasSourceRaster && !promptPoint && !segmenting && (
+        {hasSourceRaster && !promptPoint && !canEditAnchors && !segmenting && (
           <div className={styles.canvasHint}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
               <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2" />
@@ -216,9 +218,11 @@ export function PhotoPanel({
         )}
       </div>
 
-      {canEditAnchors && !anchorEditMode && (
+      {uploadMessage && <p role="status">{uploadMessage}</p>}
+      {hasSourceRaster && !anchorEditMode && (
         <div className={styles.anchorTrigger}>
-          <button type="button" className={styles.anchorTriggerBtn} onClick={onBeginAnchorEditing} data-testid="anchor-edit-button">
+          {children}
+          {canEditAnchors && <button type="button" className={styles.anchorTriggerBtn} onClick={onBeginAnchorEditing} data-testid="anchor-edit-button">
             <svg width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden>
               <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="2" />
               <line x1="12" y1="2" x2="12" y2="5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
@@ -227,8 +231,7 @@ export function PhotoPanel({
               <line x1="19" y1="12" x2="22" y2="12" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
             </svg>
             Start/Ende justieren
-          </button>
-          {children}
+          </button>}
           {hasManualAnchorOverride && (
             <button type="button" className={styles.anchorTriggerReset} onClick={onResetCurrentAnchors} data-testid="anchor-auto-button">
               {pageText.anchorResetLabel}

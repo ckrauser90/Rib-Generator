@@ -3,12 +3,12 @@
 .dialog header, .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 .dialog header { justify-content: space-between; }
 .dialog h2 { font-size: 1.25rem; margin: 0; }
-.dialog button, .open { background: #faf8f2; color: #29352a; border: 1px solid #8a9285; border-radius: 8px; padding: 8px 11px; cursor: pointer; }
+.dialog button, .open { touch-action: manipulation; background: #faf8f2; color: #29352a; border: 1px solid #8a9285; border-radius: 8px; padding: 8px 11px; cursor: pointer; }
 .dialog button[aria-pressed=true] { background: #43563e; color: white; }
 .dialog button:disabled { opacity: .48; }
 .dialog p { margin: 8px 0; }
 .frame { position: relative; background: #343832; margin-bottom: 8px; }
 .frame > svg:first-child { display: block; width: 100%; height: min(44dvh, 400px); touch-action: none; user-select: none; }
-.loupe { position: absolute; top: 4px; left: 4px; width: min(110px, 24%); aspect-ratio: 1; pointer-events: none; border: 2px solid white; border-radius: 50%; overflow: hidden; }
+.loupe { background: #343832; box-sizing: border-box; position: absolute; top: 4px; left: 4px; width: min(110px, 24%); aspect-ratio: 1; pointer-events: none; border: 2px solid white; border-radius: 50%; overflow: hidden; }
 .row label { display: inline-flex; gap: 4px; align-items: center; }
 .row input { width: 88px; }

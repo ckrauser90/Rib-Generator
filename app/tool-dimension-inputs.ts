@@ -3,6 +3,8 @@
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { clampNumericInputValue } from "./page-helpers";
 
+export const DEFAULT_TOOL_WIDTH_MM = 40;
+
 type UseToolDimensionInputsOptions = {
   defaultHeightMm?: number;
   defaultThicknessMm?: number;
@@ -32,7 +34,7 @@ const buildEnterKeyHandler =
 export const useToolDimensionInputs = ({
   defaultHeightMm = 120,
   defaultThicknessMm = 4.2,
-  defaultWidthMm = 65,
+  defaultWidthMm = DEFAULT_TOOL_WIDTH_MM,
 }: UseToolDimensionInputsOptions = {}) => {
   const [toolHeightMm, setToolHeightMm] = useState(defaultHeightMm);
   const [toolWidthMm, setToolWidthMm] = useState(defaultWidthMm);
@@ -56,8 +58,11 @@ export const useToolDimensionInputs = ({
 
   const commitHeightInput = (value: string) =>
     commitNumericValue(value, 60, 180, setToolHeightMm);
-  const commitWidthInput = (value: string) =>
-    commitNumericValue(value, 35, 120, setToolWidthMm);
+  const commitWidthInput = (value: string) => {
+    const width = clampNumericInputValue(value, 35, 120) ?? toolWidthMm;
+    setToolWidthMm(width);
+    setWidthInput(String(width));
+  };
   const commitThicknessInput = (value: string) =>
     commitNumericValue(value, 2, 10, setThicknessMm);
 

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import type { Point, ToolHole, WorkProfileSide } from "../lib/contour";
-import type { RasterSource } from "../lib/perspective";
+import { getRasterSize, type RasterSource } from "../lib/perspective";
 import { trimProfileBetweenAnchors, type AnchorHandle } from "./anchor-utils";
 import {
   createEmptyAnchorConfirmationState,
@@ -10,6 +10,8 @@ import {
   type AnchorConfirmationState,
   type AnchorOverrideState,
 } from "./anchor-edit-workflow";
+import { findFirstImageFile } from "./image-input-workflow";
+import { ManualContour } from "./components/ManualContour";
 import { EdgeReview } from "./components/EdgeReview";
 import edgeStyles from "./components/edge-review.module.css";
 import type { EdgeStroke } from "../lib/edge-edit";
@@ -36,7 +38,7 @@ import { pageText } from "./page-copy";
 import { usePageSessionActions } from "./page-session-actions";
 import { usePageViewModel } from "./page-view-model";
 import styles from "./page.module.css";
-import { useToolDimensionInputs } from "./tool-dimension-inputs";
+import { DEFAULT_TOOL_WIDTH_MM, useToolDimensionInputs } from "./tool-dimension-inputs";
 import { DEFAULT_SHRINKAGE_PERCENT, applyShrinkage } from "./shrinkage";
 import { DEFAULT_SHAPE_BOOST } from "./shape-boost";
 import { readModeFromSearch, type AppMode, type EasyStep } from "./easy-flow";
@@ -55,7 +57,7 @@ import {
 
 type SideEdits = { strokes: EdgeStroke[]; pins: number[] };
 const NO_EDITS: SideEdits = { strokes: [], pins: [] };
-const DEFAULT_TOOL_WIDTH_MM = 65;
+
 
 type AnchorSnapshot = {
   manual: AnchorOverrideState;
@@ -86,6 +88,13 @@ export default function Home() {
   const [sourceRaster, setSourceRaster] = useState<RasterSource | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [promptPoint, setPromptPoint] = useState<Point | null>(null);
+  const [manualDialogOpen, setManualDialogOpen] = useState(false);
+  const [manualActive, setManualActive] = useState(false);
+  const startDetection = useCallback((point: Point | null) => {
+    setManualActive(false);
+    setPromptPoint(point);
+    setEdits({ image: null, left: NO_EDITS, right: NO_EDITS });
+  }, []);
   const [markerPlacementMode, setMarkerPlacementMode] = useState(false);
   const [markerConfirmed, setMarkerConfirmed] = useState(false);
   const [contour, setContour] = useState<Point[]>([]);
@@ -102,6 +111,7 @@ export default function Home() {
   const [usableColumns, setUsableColumns] = useState(0);
   const [toolProfile, setToolProfile] = useState<Point[]>([]);
   const [toolOutline, setToolOutline] = useState<Point[]>([]);
+  const [gripHolesEnabled, setGripHolesEnabled] = useState(true);
   const [toolHoles, setToolHoles] = useState<ToolHole[]>([]);
   const [toolAnchors, setToolAnchors] = useState<{
     top: Point;
@@ -225,7 +235,7 @@ export default function Home() {
     setMarkerPlacementMode,
     setPhotoCheck,
     setProfileImageSize,
-    setPromptPoint,
+    setPromptPoint: startDetection,
     setReferenceBounds,
     setResolvedToolWidthMm,
     setRightWorkProfile,
@@ -265,6 +275,8 @@ export default function Home() {
     showSideSelector,
     workProfile,
   } = usePageViewModel({
+    manualActive,
+    gripHolesEnabled,
     anchorEditMode,
     anchorsConfirmed,
     curveSmoothing,
@@ -312,9 +324,9 @@ export default function Home() {
     promptPoint,
     segmenterState,
     setMarkerConfirmed,
-    setPromptPoint,
+    setPromptPoint: startDetection,
     setStatus,
-    sourceRaster,
+    sourceRaster: manualActive ? null : sourceRaster,
   });
   useEasyAutoSide({
     leftWorkProfile,
@@ -324,6 +336,8 @@ export default function Home() {
     sideChosenByHand,
   });
   useSegmentationEffect({
+    manualActive,
+    gripHolesEnabled,
     anchorEditMode,
     anchorsConfirmedForSide: currentAnchorsConfirmed,
     applyDetectedGeometryState,
@@ -343,6 +357,7 @@ export default function Home() {
     workProfileSide,
   });
   useToolGeometryEffect({
+    gripHolesEnabled,
     strokes,
     anchorEditMode,
     applyToolGeometryState,
@@ -379,6 +394,7 @@ export default function Home() {
     handleDrop,
     handleFile,
     handleImageUpload,
+    uploadMessage,
     resetCurrentAnchors,
     retargetPrompt,
     selectSide,
@@ -401,7 +417,6 @@ export default function Home() {
     geometryWorkProfile,
     horizontalCorrectionDeg,
     imageAnchors,
-    imageUrl,
     manualAnchorOverrides,
     markerConfirmed,
     markerPlacementMode,
@@ -422,7 +437,7 @@ export default function Home() {
     setManualAnchorOverrides,
     setMarkerConfirmed,
     setMarkerPlacementMode,
-    setPromptPoint,
+    setPromptPoint: startDetection,
     setStatus,
     setWorkProfileSide,
     sourceRaster,
@@ -438,6 +453,18 @@ export default function Home() {
     workProfile,
     workProfileSide,
   });
+
+  useEffect(() => {
+    if ((mode === "easy" && easyStep !== "foto") || reviewOpen || manualDialogOpen) return;
+    const paste = (event: ClipboardEvent) => {
+      const file = event.clipboardData && findFirstImageFile(event.clipboardData.files);
+      if (!file) return;
+      event.preventDefault();
+      void handleImageUpload(file);
+    };
+    document.addEventListener("paste", paste);
+    return () => document.removeEventListener("paste", paste);
+  }, [mode, easyStep, reviewOpen, manualDialogOpen, handleImageUpload]);
 
   const desktopRibbonProps = buildDesktopRibbonProps({
     bevelStrength,
@@ -558,6 +585,8 @@ export default function Home() {
   // Neues Foto geladen: weiter zu Start/Ende, Seite wieder automatisch wählen.
   useEffect(() => {
     if (!sourceRaster) return;
+    setReviewOpen(false);
+    setManualDialogOpen(false);
     setEasyStep("kontur");
     setCorrectionMode(false);
     setSideChosenByHand(false);
@@ -637,22 +666,58 @@ export default function Home() {
 
   const review = imageUrl && profileImageSize && photoEdge.length > 1 && !segmenting ? <>
     <button className={edgeStyles.open} onClick={() => setReviewOpen(true)}>
-      {mode === "pro" ? "Linie verfeinern" : "Arbeitskante prüfen"}
+      {mode === "pro" ? "Linie verfeinern" : "Kontur von Hand verfeinern"}
     </button>
     {reviewOpen && <EdgeReview key={imageUrl + workProfileSide} url={imageUrl}
       width={profileImageSize.width} height={profileImageSize.height} raw={workProfile} edge={photoEdge}
-      editable={mode === "pro"} canUndo={strokes.length > 0}
+      manualActive={manualActive} canUndo={strokes.length > 0}
       pins={pins} onPins={pins => changeEdits({ pins })}
       onApply={stroke => changeEdits({ strokes: [...strokes, stroke] })}
       onUndo={() => changeEdits({ strokes: strokes.slice(0, -1) })} onReset={() => changeEdits(NO_EDITS)}
       onClose={() => setReviewOpen(false)} />}
   </> : null;
 
+  const applyManualContour = (profile: Point[], side: WorkProfileSide) => {
+    if (!sourceRaster) return;
+    const top = profile[0], bottom = profile[profile.length - 1];
+    resetAnchorWorkflow();
+    setManualAnchorOverrides({ ...createEmptyAnchorOverrideState(), [side]: { topY: top.y, bottomY: bottom.y } });
+    setManualActive(true);
+    setPromptPoint(null);
+    setMarkerConfirmed(true);
+    setSegmenting(false);
+    setWorkProfileSide(side);
+    setSideChosenByHand(true);
+    setLeftWorkProfile(side === "left" ? profile : []);
+    setRightWorkProfile(side === "right" ? profile : []);
+    setContour([]);
+    setUsableColumns(0);
+    setReferenceBounds({ minY: top.y, maxY: bottom.y });
+    setProfileImageSize(getRasterSize(sourceRaster));
+    setPhotoCheck(null);
+    setEdits({ image: sourceRaster, left: NO_EDITS, right: NO_EDITS });
+    setCorrectionMode(false);
+    setStatus("Kontur von Hand gesetzt.");
+    setManualDialogOpen(false);
+  };
+
+  const manualEntry = sourceRaster && imageUrl && <>
+    {(!workProfile.length || manualActive) && <button className={edgeStyles.open} onClick={() => setManualDialogOpen(true)}>Kontur von Hand setzen</button>}
+    {manualDialogOpen && <ManualContour url={imageUrl} {...getRasterSize(sourceRaster)} initialSide={workProfileSide}
+      onClose={() => setManualDialogOpen(false)} onApply={applyManualContour} />}
+  </>;
+
+  const gripControl = (
+    <label className={styles.gripControl}>
+      <input type="checkbox" checked={gripHolesEnabled} onChange={event => setGripHolesEnabled(event.target.checked)} />
+      Zwei Grifflöcher
+    </label>
+  );
+
   if (mode === "easy") {
     const contourReady = workProfile.length > 1;
     return (
       <EasyFlow
-        review={review}
         step={easyStep}
         onBack={() => {
           if (easyStep === "kontur") testLog.finish("neues-foto");
@@ -662,8 +727,7 @@ export default function Home() {
         testLog={testLog}
         photo={{
           dragActive,
-          segmenterState,
-          status,
+          uploadMessage,
           tipsOpen,
           onDragLeave: handleDragLeave,
           onDragOver: handleDragOver,
@@ -683,6 +747,8 @@ export default function Home() {
           },
         }}
         contour={{
+          review: <>{review}{manualEntry}</>,
+          manualActive,
           canvasRef,
           contourReady,
           heightConfirmed,
@@ -750,6 +816,12 @@ export default function Home() {
               : `Erkennung: ${SEGMENTER_OPTIONS.find((option) => option.id === segmenter)?.label ?? segmenter} – im Pro-Modus umstellbar.`,
         }}
         done={{
+          review,
+          gripControl,
+          widthInput,
+          onWidthInput: setWidthInput,
+          onWidthCommit: commitWidthInput,
+          toolAutoWidened,
           comparison: {
             image: sourceRaster,
             imageSize: profileImageSize,
@@ -824,7 +896,7 @@ export default function Home() {
       )}
 
       <div className={styles.workArea}>
-        <PhotoPanel {...photoPanelProps}>{review}</PhotoPanel>
+        <PhotoPanel {...photoPanelProps} uploadMessage={uploadMessage}>{review}{manualEntry}</PhotoPanel>
 
         <ProfilePanel
           anchorEditMode={anchorEditMode}
@@ -841,6 +913,7 @@ export default function Home() {
         />
 
         <Preview3DPanel
+          gripControl={gripControl}
           bevelStrength={bevelStrength}
           mobileActive={mobileTab === "3d"}
           thicknessMm={thicknessMm}

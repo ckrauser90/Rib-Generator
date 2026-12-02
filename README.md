@@ -4,11 +4,10 @@ Web-App zum Umwandeln von Bildkonturen in ein 3D-druckbares Rib-Werkzeug fuer Ke
 
 Die App ist fuer einen sehr konkreten Workflow gebaut:
 
-1. Foto hochladen
-2. In das Gefaess klicken
-3. MediaPipe segmentiert das Objekt
-4. Aus einer Gefaessseite wird eine saubere Arbeitskante abgeleitet
-5. Daraus entsteht eine 2D-Rib-Form, eine 3D-Vorschau und eine STL
+1. Ein Gefäßfoto aus der Galerie oder einer Datei wählen, ins Bildfeld ziehen oder aus der Zwischenablage einfügen. HEIC und HEIF werden bei Bedarf im Browser umgewandelt.
+2. Im Schritt **Kontur** die erkannte Seite, Start und Ende prüfen. Über **Kontur von Hand verfeinern** lassen sich Punkte verschieben und Abschnitte nachzeichnen. Solange die Erkennung lädt oder keine Kontur findet, steht **Kontur von Hand setzen** zur Verfügung.
+3. Die gemessene Gefäßhöhe bestätigen und **Rib erstellen** wählen.
+4. Bei der 3D-Vorschau die gewünschte Breite einstellen (voreingestellt sind 40 mm), **Zwei Grifflöcher** nach Bedarf an- oder abwählen und die STL herunterladen.
 
 Der Fokus liegt nicht auf fotorealistischer 3D-Rekonstruktion, sondern auf einer brauchbaren, druckfreundlichen Rib-Kontur fuer das Drehen.
 
@@ -25,7 +24,7 @@ Der Fokus liegt nicht auf fotorealistischer 3D-Rekonstruktion, sondern auf einer
 - STL-Export fuer 3D-Druck
 - Druckfreundlicher Exportpfad mit zusaetzlicher Kurvenvereinfachung und Refit
 - Echte 3D-Fase im Vorschau- und STL-Koerper
-- zwei verpflichtende Griffloecher mit automatischer Breitenanhebung, falls das Material sonst zu schmal waere
+- zwei optionale Grifflöcher mit automatischer Breitenanhebung, falls das Material sonst zu schmal waere
 - Geometrie-Guards vor dem Download, damit kaputte oder unplausible STL-Zustaende blockiert werden
 - Diagnose-Export fuer Troubleshooting
 - Drag-and-Drop fuer Bild-Upload
@@ -177,7 +176,7 @@ Die STL wird direkt aus der aktiven Arbeitskante erzeugt.
 Vor dem Download prueft die App automatisch:
 
 - ob ueberhaupt eine gueltige Werkzeugkontur vorliegt
-- ob genau zwei Griffloecher existieren
+- ob die Anzahl der Grifflöcher zur gewählten Einstellung passt
 - ob die Loecher innerhalb des Materials liegen
 - ob genug Randabstand vorhanden ist
 - ob die Geometrie in einem exportierbaren Zustand ist

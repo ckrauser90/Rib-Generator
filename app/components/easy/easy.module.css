@@ -551,3 +551,8 @@
   .brandGroup { gap: 6px; }
   .proLink { font-size: 12px; padding: 0 10px; }
 }
+
+.galleryPicker { position: relative; }
+.galleryPicker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.galleryPicker:focus-within { outline: 2px solid var(--easy-primary); }
+.dropZone[for] { cursor: pointer; }

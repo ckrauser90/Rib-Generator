@@ -28,6 +28,7 @@ type BuildToolGeometryStateOptions = {
   referenceBounds?: { minY: number; maxY: number } | null;
   showAnchors: boolean;
   toolHeightMm: number;
+  gripHolesEnabled?: boolean;
   toolWidthMm: number;
   workProfile: Point[];
   workProfileSide: WorkProfileSide;
@@ -67,6 +68,7 @@ export const buildToolGeometryState = ({
   shapeBoost = 1,
   showAnchors,
   toolHeightMm,
+  gripHolesEnabled,
   toolWidthMm,
   workProfile,
   workProfileSide,
@@ -83,6 +85,7 @@ export const buildToolGeometryState = ({
     activeAnchors,
     shapeBoost,
     photoTransform,
+    gripHolesEnabled,
   );
 
   return mapToolOutlineResultToState(ribGeometry, showAnchors);

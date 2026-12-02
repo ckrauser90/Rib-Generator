@@ -26,6 +26,7 @@ type RunSegmentationWorkflowOptions = {
   promptPoint: Point;
   sourceRaster: RasterSource;
   toolHeightMm: number;
+  gripHolesEnabled?: boolean;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
   curveSmoothing: number;
@@ -75,6 +76,7 @@ export const runSegmentationWorkflow = async ({
   promptPoint,
   sourceRaster,
   toolHeightMm,
+  gripHolesEnabled,
   toolWidthMm,
   workProfileSide,
 }: RunSegmentationWorkflowOptions): Promise<SegmentationWorkflowResult> => {
@@ -148,6 +150,7 @@ export const runSegmentationWorkflow = async ({
     profile: geometryWorkProfile,
     referenceBounds: contourResult.referenceBounds,
     toolHeightMm,
+    gripHolesEnabled,
     toolWidthMm,
     workProfileSide,
   });
