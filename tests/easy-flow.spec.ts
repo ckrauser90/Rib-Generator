@@ -186,6 +186,8 @@ test("photo edge edits survive mode switches and stay bound to the photo and sid
       return { x: point.x, y: point.y };
     }, fraction);
   }
+  await page.getByRole("button", { name: "Optionen" }).click();
+  await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
   await dialog.getByRole("button", { name: "Rille fixieren" }).click();
   const pin = await position(.58);
   await page.mouse.click(pin.x, pin.y);
@@ -218,6 +220,41 @@ test("photo edge edits survive mode switches and stay bound to the photo and sid
 test.describe("touch correction", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
+  test("offset cursor reaches both ends and saves the selected distance", async ({page}) => {
+    await uploadAndWaitForContour(page);
+    const open = page.getByRole("button", {name: "Kontur von Hand verfeinern"});
+    await open.click();
+    const surface = page.getByLabel("Zeichenfläche");
+    const touch = await page.context().newCDPSession(page);
+    for (const offset of [112, 176]) {
+      if (offset === 176) {
+        await page.getByRole("button", {name:"Optionen"}).click();
+        await page.getByLabel("Daumenversatz").fill("176");
+        await page.getByRole("button", {name:"Optionen"}).click();
+      }
+      const ends = await surface.locator("circle").evaluateAll(nodes => nodes.map(node => {
+        const rect = node.getBoundingClientRect();
+        return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
+      }));
+      const bounds = await surface.boundingBox();
+      expect(ends[1].y+offset).toBeLessThan(bounds!.y+bounds!.height);
+      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:ends[0].x,y:ends[0].y+offset}]});
+      const cursor = page.getByTestId("drawing-cursor");
+      await expect(cursor).toBeVisible();
+      const box = await cursor.boundingBox();
+      expect(Math.abs(box!.y+box!.height/2-ends[0].y)).toBeLessThan(1.5);
+      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:ends[1].x,y:ends[1].y+offset}]});
+      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      await expect(page.getByRole("button",{name:"Übernehmen"})).toBeEnabled();
+    }
+    await page.getByRole("button",{name:"Vergleichen"}).click();
+    await expect(surface.locator("[stroke-dasharray]")).toHaveCount(1);
+    await page.getByRole("button",{name:"Übernehmen"}).click();
+    await open.click();
+    await page.getByRole("button",{name:"Optionen"}).click();
+    await expect(page.getByLabel("Daumenversatz")).toHaveValue("176");
+  });
+
   test("accept a redrawn section and isolate it by side and photo", async ({ page }) => {
     await uploadAndWaitForContour(page);
     await page.getByTestId("easy-create-button").click();
@@ -225,6 +262,8 @@ test.describe("touch correction", () => {
     const open = page.getByRole("button", { name: "Linie verfeinern" });
     await open.click();
     const dialog = page.getByRole("dialog");
+    await page.getByRole("button", { name: "Optionen" }).click();
+    await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
     await dialog.getByLabel("Zoom").fill("3");
     await dialog.getByRole("button", { name: "Abschnitt nachzeichnen" }).tap();
     const svg = page.getByTestId("edge-editor-image");
@@ -356,6 +395,8 @@ test("a contour can be set and exported while the model is unavailable", async (
   await page.getByRole("button", { name: "Kontur übernehmen" }).click();
   await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur von Hand gesetzt");
   await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
+  await page.getByRole("button", { name: "Optionen" }).click();
+  await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
   await expect(page.getByRole("button", { name: "Abschnitt nachzeichnen" })).toBeVisible();
   await page.getByRole("button", { name: "Schließen" }).click();
   await page.getByTestId("easy-height-confirmed").check();

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Point } from "../../lib/contour-base";
 import { interpolateX, strokeOffset, type EdgeStroke } from "../../lib/edge-edit";
 import { magneticSection } from "../../lib/magnetic-contour";
+import { ThumbEditor } from "./ThumbEditor";
 import styles from "./edge-review.module.css";
 
 type Props = {
@@ -22,7 +23,12 @@ type Props = {
   onClose: () => void;
 };
 
-export function EdgeReview({ url, width, height, raw, edge, manualActive, canUndo, pins, onPins, onApply, onUndo, onReset, onClose }: Props) {
+export function EdgeReview(props: Props) {
+  const [detail, setDetail] = useState(false);
+  return detail ? <DetailEditor {...props} /> : <ThumbEditor {...props} onDetails={() => setDetail(true)} />;
+}
+
+function DetailEditor({ url, width, height, raw, edge, manualActive, canUndo, pins, onPins, onApply, onUndo, onReset, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<{ start: Point; path: Point[]; live: Point[]; id: number } | null>(null);

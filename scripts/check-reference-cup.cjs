@@ -25,6 +25,8 @@ async function measure(page) {
   await field('easy-pro-link').click();
   await page.getByRole('button', { name: 'Linie verfeinern' }).click();
   const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: 'Optionen' }).click();
+  await dialog.getByRole('button', { name: 'Detailwerkzeuge' }).click();
   const svg = dialog.getByTestId('edge-editor-image');
   const point = await svg.locator('polyline').evaluate(curve => {
     const p = curve.getPointAtLength(curve.getTotalLength() * 0.45).matrixTransform(curve.getScreenCTM());
