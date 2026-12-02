@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Point } from "../../lib/contour-base";
 import { interpolateX, strokeOffset, type EdgeStroke } from "../../lib/edge-edit";
+import { magneticSection } from "../../lib/magnetic-contour";
 import styles from "./edge-review.module.css";
 
 type Props = {
@@ -24,8 +25,8 @@ type Props = {
 export function EdgeReview({ url, width, height, raw, edge, manualActive, canUndo, pins, onPins, onApply, onUndo, onReset, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const svg = useRef<SVGSVGElement>(null);
-  const gesture = useRef<{ start: Point; path: Point[]; id: number } | null>(null);
-  const [mode, setMode] = useState<"point" | "trace" | "pin">("point");
+  const gesture = useRef<{ start: Point; path: Point[]; live: Point[]; id: number } | null>(null);
+  const [mode, setMode] = useState<"point" | "trace" | "pin">("trace");
   const [before, setBefore] = useState(false);
   const [draft, setDraft] = useState<EdgeStroke | null>(null);
   const [pointer, setPointer] = useState<Point | null>(null);
@@ -39,6 +40,23 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     element.showModal();
     return () => element.close();
   }, []);
+  const [pixels, setPixels] = useState<ImageData | null>(null);
+  useEffect(() => {
+    let active = true;
+    const image = new Image();
+    image.onload = () => {
+      if (!active) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.drawImage(image, 0, 0, width, height);
+      setPixels(ctx.getImageData(0, 0, width, height));
+    };
+    image.src = url;
+    return () => { active = false; };
+  }, [url, width, height]);
   const top = edge[0].y, bottom = edge[edge.length - 1].y;
   const span = Math.max(1, bottom - top);
   const y = top + span * position / 100;
@@ -65,10 +83,22 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     }
     const startX = interpolateX(edge, p.y);
     const tolerance = 24 * size / Math.max(1, svg.current!.getBoundingClientRect().height);
-    if (Math.abs(startX - p.x) > tolerance) return;
-    gesture.current = { start: { x: startX, y: p.y }, path: [p], id: event.pointerId };
+    if (mode === "point" && Math.abs(startX - p.x) > tolerance) return;
+    if (mode === "trace" && !pixels) return;
+    gesture.current = { start: { x: startX, y: p.y }, path: [p], live: [], id: event.pointerId };
     event.currentTarget.setPointerCapture(event.pointerId);
     setDraft(null); setBefore(false);
+    positionLoupe(event, p);
+  }
+
+  function positionLoupe(event: PointerEvent<SVGSVGElement>, p: Point) {
+    const frame = event.currentTarget.getBoundingClientRect();
+    const lensSize = Math.min(110, frame.width * 0.24);
+    setLensPosition({
+      left: Math.max(0, Math.min(frame.width - lensSize, event.clientX - frame.left - lensSize / 2)),
+      top: Math.max(0, Math.min(frame.height - lensSize, event.clientY - frame.top >= lensSize + 18
+        ? event.clientY - frame.top - lensSize - 18 : event.clientY - frame.top + 24)),
+    });
     setPointer(p);
   }
 
@@ -76,13 +106,7 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     const drag = gesture.current;
     if (!drag || drag.id !== event.pointerId) return;
     const p = photoPoint(event);
-    const frame = event.currentTarget.getBoundingClientRect();
-    const lensSize = Math.min(110, frame.width * 0.24);
-    setLensPosition({
-      left: Math.max(0, Math.min(frame.width - lensSize, event.clientX - frame.left - lensSize / 2)),
-      top: event.clientY - frame.top - lensSize - 18,
-    });
-    setPointer(p);
+    positionLoupe(event, p);
     if (mode === "point") {
       setDraft({ samples: [{ x: p.x - drag.start.x, y: drag.start.y }], pins, feather });
       return;
@@ -91,17 +115,41 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     const direction = Math.sign(last.y - drag.start.y);
     if (Math.abs(p.y - last.y) < 0.5 || (direction && direction * (p.y - last.y) <= 0)) return;
     drag.path.push(p);
-    const path = drag.path[0].y < p.y ? drag.path : drag.path.slice().reverse();
-    const samples = path.map((sample, index) => {
-      const previous = path[Math.max(0, index - 1)];
-      const next = path[Math.min(path.length - 1, index + 1)];
-      // Average displacement, preserving the underlying vessel curvature.
-      const offset = (v: Point) => v.x - interpolateX(edge, v.y);
-      return { x: (offset(previous) + 2 * offset(sample) + offset(next)) / 4, y: sample.y };
-    });
-    setDraft({ samples, pins, feather });
+    if (!pixels) return;
+    const down = p.y > last.y;
+    const samples = magneticSection(pixels, down ? [last, p] : [p, last], edge, searchRadius());
+    if (!down) samples.reverse();
+    drag.live.push(...(drag.live.length ? samples.slice(1) : samples));
+    setDraft({ samples: down ? drag.live.slice() : drag.live.slice().reverse(), pins, feather });
   }
 
+  function searchRadius() {
+    return Math.max(3, Math.min(40, Math.round(14 / (svg.current!.getScreenCTM()?.a || 1))));
+  }
+
+  function finish(event: PointerEvent<SVGSVGElement>) {
+    const drag = gesture.current;
+    if (!drag || drag.id !== event.pointerId) return;
+    move(event);
+    if (mode === "trace" && pixels && drag.path.length > 1) {
+      // Reconcile all guide points once on release and join the existing edge
+      // inside the marked interval. During movement only solve the new rows.
+      const path = drag.path[0].y < drag.path[1].y ? drag.path : drag.path.slice().reverse();
+      const samples = magneticSection(pixels, path, edge, searchRadius());
+      const first = path[0].y, last = path[path.length-1].y;
+      const blend = Math.min(feather, (last-first)/3);
+      for (const sample of samples) {
+        sample.x *= Math.max(0, Math.min(1, (sample.y-first)/blend, (last-sample.y)/blend));
+      }
+      samples[0].x = samples[samples.length-1].x = 0;
+      setDraft({ samples, pins, feather });
+    }
+    gesture.current = null;
+    setPointer(null);
+  }
+
+  const targetX = pointer ? interpolateX(preview, pointer.y) : 0;
+  const lensSpan = pointer ? Math.max(size / 8, Math.abs(pointer.x - targetX) * 1.65) : size / 8;
   const photo = <image href={url} x="0" y="0" width={width} height={height} preserveAspectRatio="none" />;
   const curve = <polyline points={line} fill="none" stroke={showRaw ? "#fc7747" : "#00e6cc"} strokeWidth="2" vectorEffect="non-scaling-stroke" />;
   return <dialog ref={dialog} className={styles.dialog} onCancel={onClose} aria-label="Arbeitskante am Foto">
@@ -109,17 +157,20 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     <div className={styles.row}>
       <button aria-pressed={showRaw} onClick={() => setShowRaw(true)}>{manualActive ? "Gesetzte Kante" : "Erkannte Kante"}</button>
       <button aria-pressed={!showRaw && !before} onClick={() => { setBefore(false); setShowRaw(false); }}>Arbeitskante</button>
-      {draft && <button aria-pressed={before && !showRaw} onClick={() => { setBefore(true); setShowRaw(false); }}>Vor Änderung</button>}
+      <button disabled={!draft} aria-pressed={before && !showRaw} onClick={() => { setBefore(true); setShowRaw(false); }}>Vor Änderung</button>
     </div>
     <div className={styles.frame}>
       <svg ref={svg} aria-label="Vergrößerter Fotoausschnitt" data-testid="edge-editor-image" viewBox={`${x - size / 2} ${y - size / 2} ${size} ${size}`}
         onPointerDown={start} onPointerMove={move}
-        onPointerUp={event => { if (gesture.current?.id === event.pointerId) { move(event); gesture.current = null; setPointer(null); } }}
+        onPointerUp={finish}
         onPointerCancel={() => { gesture.current = null; setDraft(null); setBefore(false); setPointer(null); }}>
         {photo}{curve}
         {pins.map(row => <circle key={row} cx={interpolateX(edge, row)} cy={row} r={size / 100} fill="#ffda40" />)}
       </svg>
-      {pointer && <svg className={styles.loupe} style={lensPosition} aria-hidden="true" viewBox={`${pointer.x - size / 16} ${pointer.y - size / 16} ${size / 8} ${size / 8}`}>{photo}{curve}</svg>}
+      {pointer && <svg className={styles.loupe} style={lensPosition} aria-hidden="true" viewBox={`${(pointer.x + targetX - lensSpan) / 2} ${pointer.y - lensSpan / 2} ${lensSpan} ${lensSpan}`}>{photo}{curve}
+        <circle cx={targetX} cy={pointer.y} r={lensSpan*.05} fill="none" stroke="#00e6cc" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        <path d={`M ${pointer.x-lensSpan*.08} ${pointer.y} h ${lensSpan*.16} M ${pointer.x} ${pointer.y-lensSpan*.08} v ${lensSpan*.16}`} stroke="#ffcc58" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      </svg>}
     </div>
     <div className={styles.row}>
       <label>Zoom <input type="range" min="1" max="10" step=".1" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
@@ -129,7 +180,7 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
       {([["point","Punkt ziehen"],["trace","Abschnitt nachzeichnen"],["pin","Rille fixieren"]] as const).map(([id,label]) =>
         <button key={id} aria-pressed={mode === id} onClick={() => { setMode(id); setShowRaw(false); setDraft(null); setBefore(false); }}>{label}</button>)}
     </div>
-    <p>{mode === "point" ? "Greife die Linie und ziehe sie seitlich an die Gefäßkante." : mode === "trace" ? "Beginne auf der Linie und zeichne bis zum Abschnittsende nach oben oder unten." : "Tippe auf die Höhe der Rille. Erneutes Tippen löst die Fixierung."}</p>
+    <p>{mode === "trace" && !pixels ? "Foto für die Kantensuche wird geladen …" : mode === "point" ? "Greife die Linie und ziehe sie seitlich an die Gefäßkante." : mode === "trace" ? "Streiche grob an der Gefäßwand entlang. Das gelbe Kreuz zeigt deinen Finger, der türkise Ring den Vorschlag." : "Tippe auf die Höhe der Rille. Erneutes Tippen löst die Fixierung."}</p>
     <div className={styles.row}>
       <button disabled={!draft} onClick={() => { if (draft) onApply(draft); setDraft(null); setBefore(false); setShowRaw(false); }}>Übernehmen</button>
       <button disabled={!draft} onClick={() => { setDraft(null); setBefore(false); }}>Verwerfen</button>

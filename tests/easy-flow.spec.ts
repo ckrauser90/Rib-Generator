@@ -240,10 +240,13 @@ test.describe("touch correction", () => {
       return { x: p.x, y: p.y };
     });
     const touch = await page.context().newCDPSession(page);
-    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x + 30, y: point.y }] });
+    const loupe = dialog.locator('svg[aria-hidden="true"]');
+    await expect(loupe.locator("circle")).toBeVisible();
+    await expect(loupe.locator("path")).toBeVisible();
     for (let i = 1; i <= 5; i++) {
       await touch.send("Input.dispatchTouchEvent", {
-        type: "touchMove", touchPoints: [{ x: point.x + i, y: point.y + i * 4 }],
+        type: "touchMove", touchPoints: [{ x: point.x + 30 + i, y: point.y + i * 8 }],
       });
     }
     await expect(dialog.locator('svg[aria-hidden="true"]')).toBeVisible();
