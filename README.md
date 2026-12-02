@@ -394,9 +394,7 @@ Wichtige Libraries:
 
 ## Deployment
 
-### Vercel
-
-Das Projekt ist eine normale Next.js-App und laesst sich direkt auf Vercel deployen.
+Cloudflare Workers veröffentlicht die Produktion und die Branch-Vorschauen. [Deployment-Anleitung](docs/DEPLOY-CLOUDFLARE.md)
 
 ### Wichtige Hinweise fuer Production
 

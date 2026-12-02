@@ -23,9 +23,7 @@ Lokal und in den E2E-Tests bleibt der normale Build (`npm run build`, `npm run s
    Zugriff auf das Repo geben).
 3. Einstellungen:
    - Project name: `rib-generator` (muss zu `name` in `wrangler.jsonc` passen)
-   - Production branch: solange der Easy Flow nicht in `main` ist,
-     **`claude/relaxed-dijkstra-tgjeh9`**; nach dem Merge auf `main` umstellen
-     (Settings → Build → Branch control)
+   - Production branch: **`main`**
    - Build command: `npm run build:cloudflare`
    - Deploy command: `npx wrangler deploy` (nutzt die gesperrte Projektversion)
    - Preview command: `npx wrangler preview` (nutzt die gesperrte Projektversion)
