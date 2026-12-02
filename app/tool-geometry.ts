@@ -1,3 +1,4 @@
+import type { PhotoEdgeTransform } from "../lib/edge-edit";
 import {
   buildRibToolOutline,
   type Point,
@@ -8,6 +9,7 @@ import {
 } from "../lib/contour";
 
 export type ToolGeometryState = {
+  photoEdge?: Point[];
   toolProfile: Point[];
   toolOutline: Point[];
   toolHoles: ToolHole[];
@@ -17,10 +19,12 @@ export type ToolGeometryState = {
 };
 
 type BuildToolGeometryStateOptions = {
+  photoTransform?: PhotoEdgeTransform;
   activeAnchors?: ProfileAnchors | null;
   imageHeight: number;
   imageWidth: number;
   printFriendliness: number;
+  shapeBoost?: number;
   referenceBounds?: { minY: number; maxY: number } | null;
   showAnchors: boolean;
   toolHeightMm: number;
@@ -44,6 +48,7 @@ export const mapToolOutlineResultToState = (
   ribGeometry: ToolOutlineResult,
   showAnchors: boolean,
 ): ToolGeometryState => ({
+  ...(ribGeometry.photoEdge && { photoEdge: ribGeometry.photoEdge }),
   toolProfile: ribGeometry.workEdge,
   toolOutline: ribGeometry.outline,
   toolHoles: ribGeometry.holes,
@@ -53,11 +58,13 @@ export const mapToolOutlineResultToState = (
 });
 
 export const buildToolGeometryState = ({
+  photoTransform,
   activeAnchors = null,
   imageHeight,
   imageWidth,
   printFriendliness,
   referenceBounds,
+  shapeBoost = 1,
   showAnchors,
   toolHeightMm,
   toolWidthMm,
@@ -74,6 +81,8 @@ export const buildToolGeometryState = ({
     referenceBounds ?? undefined,
     printFriendliness,
     activeAnchors,
+    shapeBoost,
+    photoTransform,
   );
 
   return mapToolOutlineResultToState(ribGeometry, showAnchors);

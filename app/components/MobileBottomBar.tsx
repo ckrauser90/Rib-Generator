@@ -3,7 +3,11 @@
 import { ChangeEvent, useCallback, useEffect, useState } from "react";
 import styles from "../page.module.css";
 import { pageText } from "../page-copy";
+import { SegmenterControl } from "./SegmenterControl";
+import { ShrinkageControl } from "./ShrinkageControl";
 import { SliderControl } from "./SliderControl";
+import { SHAPE_BOOST_TOOLTIP, formatShapeBoost } from "../shape-boost";
+import type { SegmenterKind } from "../segmenter-choice";
 
 export type MobileTab = "foto" | "profil" | "3d";
 
@@ -19,6 +23,10 @@ export type MobileBottomBarProps = {
   mobileSheetOpen: boolean;
   mobileTab: MobileTab;
   printFriendliness: number;
+  shapeBoost: number;
+  shrinkagePercent: number;
+  segmenter: SegmenterKind;
+  targetHeightMm: number;
   thicknessInput: string;
   widthInput: string;
   onBevelStrengthChange: (value: number) => void;
@@ -30,6 +38,9 @@ export type MobileBottomBarProps = {
   onHorizontalCorrectionChange: (value: number) => void;
   onPrintFriendlinessChange: (value: number) => void;
   onReset: () => void;
+  onShapeBoostChange: (value: number) => void;
+  onShrinkageChange: (percent: number) => void;
+  onSegmenterChange: (value: SegmenterKind) => void;
   onTabChange: (tab: MobileTab) => void;
   onThicknessBlur: (value: string) => void;
   onThicknessInputChange: (value: string) => void;
@@ -52,6 +63,10 @@ export function MobileBottomBar({
   mobileSheetOpen,
   mobileTab,
   printFriendliness,
+  shapeBoost,
+  shrinkagePercent,
+  segmenter,
+  targetHeightMm,
   thicknessInput,
   widthInput,
   onBevelStrengthChange,
@@ -63,6 +78,9 @@ export function MobileBottomBar({
   onHorizontalCorrectionChange,
   onPrintFriendlinessChange,
   onReset,
+  onShapeBoostChange,
+  onShrinkageChange,
+  onSegmenterChange,
   onTabChange,
   onThicknessBlur,
   onThicknessInputChange,
@@ -204,15 +222,22 @@ export function MobileBottomBar({
         {sheetSection === "form" && (
           <div className={styles.mobileSheetContent}>
             <SliderControl
-              label="Glättung" value={curveSmoothing} min={0} max={100} step={1} defaultValue={34}
+              label="Glättung" value={curveSmoothing} min={0} max={100} step={1} defaultValue={10}
               tooltip="Glättet die erkannte Kontur. Höhere Werte erzeugen weichere Kurven."
               disabled={!canFineTune} onChange={onCurveSmoothingChange}
               tipId="smooth" openTipId={openTipId} onTipOpen={setOpenTipId} />
             <SliderControl
-              label="Druckoptimierung" value={printFriendliness} min={0} max={100} step={1} defaultValue={58}
+              label="Druckoptimierung" value={printFriendliness} min={0} max={100} step={1} defaultValue={40}
               tooltip="Optimiert das Profil für den 3D-Druck. Vermeidet Überhänge und dünne Stellen."
               disabled={!canFineTune} onChange={onPrintFriendlinessChange}
               tipId="print" openTipId={openTipId} onTipOpen={setOpenTipId} />
+            <SliderControl
+              label="Formverstärkung" value={shapeBoost} min={1} max={2.5} step={0.1} defaultValue={1}
+              formatValue={formatShapeBoost}
+              tooltip={SHAPE_BOOST_TOOLTIP}
+              disabled={!canFineTune} onChange={onShapeBoostChange}
+              testId="mobile-shape-boost-slider"
+              tipId="boost" openTipId={openTipId} onTipOpen={setOpenTipId} />
             <SliderControl
               label="3D-Fase" value={bevelStrength} min={0} max={100} step={1} defaultValue={68}
               tooltip="Fügt eine abgerundete Fase an den 3D-Kanten hinzu."
@@ -231,7 +256,7 @@ export function MobileBottomBar({
           <div className={styles.mobileSheetContent}>
             <div className={styles.mobileDimRow}>
               <label className={styles.mobileDimGroup}>
-                <span className={styles.mobileSliderLabel}>Höhe (mm)</span>
+                <span className={styles.mobileSliderLabel}>Höhe gebrannt</span>
                 <input type="number" className={styles.mobileNumInputLarge} min="60" max="180" step="1"
                   data-testid="mobile-height-input"
                   value={heightInput}
@@ -258,6 +283,13 @@ export function MobileBottomBar({
                   disabled={!canFineTune} />
               </label>
             </div>
+            <ShrinkageControl
+              percent={shrinkagePercent}
+              targetHeightMm={targetHeightMm}
+              variant="mobile"
+              onChange={onShrinkageChange}
+            />
+            <SegmenterControl value={segmenter} variant="mobile" onChange={onSegmenterChange} />
             <button type="button" className={styles.mobileResetBtn} onClick={onReset}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>
                 <path d="M3 12a9 9 0 109-9M3 12V6m0 6H9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />

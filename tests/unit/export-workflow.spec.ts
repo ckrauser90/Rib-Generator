@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ToolGeometryValidation } from "../../lib/contour";
 import { prepareStlExport } from "../../app/export-workflow";
 
 const validGeometryValidation = {
@@ -6,7 +7,7 @@ const validGeometryValidation = {
   errors: [],
   warnings: [],
   minHoleClearanceMm: null,
-} as const;
+} satisfies ToolGeometryValidation;
 
 test("prepareStlExport blocks when contour prerequisites are missing", () => {
   expect(
@@ -109,7 +110,7 @@ test("prepareStlExport trims to confirmed anchors before export", () => {
   ).toEqual({
     kind: "ready",
     correctedProfile: profile.slice(1, 4),
-    correctedReferenceBounds: { minY: 10, maxY: 30 },
+    correctedReferenceBounds: { minY: -10, maxY: 50 },
     exportAnchors: {
       top: profile[1],
       bottom: profile[3],

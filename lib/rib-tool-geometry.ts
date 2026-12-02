@@ -1,3 +1,5 @@
+import { strokeOffset, type PhotoEdgeTransform } from "./edge-edit";
+import { hasClosedSurface } from "./closed-mesh";
 import * as THREE from "three";
 import { STLExporter } from "three/examples/jsm/exporters/STLExporter.js";
 import type {
@@ -9,7 +11,14 @@ import type {
   ToolOutlineResult,
   WorkProfileSide,
 } from "./contour-base";
-import { average, clamp, lerp, median, smoothSeries } from "./contour-base";
+import { clamp, lerp, smoothSeries } from "./contour-base";
+import { deepenArcsBetweenNotches, smoothCurvePreservingNotches } from "./curve-fitting";
+
+/** Größte erlaubte Abweichung der geglätteten Rib-Kante von der erkannten Kante. */
+export const RIB_EDGE_TOLERANCE_MM = 0.4;
+
+/** Höchster Faktor der Formverstärkung (Bogentiefe zwischen Kerben). */
+export const MAX_SHAPE_BOOST = 2.5;
 const getBounds = (points: Point[]) => {
   let minX = Number.POSITIVE_INFINITY;
   let minY = Number.POSITIVE_INFINITY;
@@ -44,248 +53,6 @@ const ensureOrientation = (points: Point[], clockwise: boolean) => {
   return points.slice().reverse();
 };
 
-
-const perpendicularDistanceToSegment = (point: Point, start: Point, end: Point) => {
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-
-  if (Math.abs(dx) < 1e-8 && Math.abs(dy) < 1e-8) {
-    return Math.hypot(point.x - start.x, point.y - start.y);
-  }
-
-  const t = clamp(
-    ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy),
-    0,
-    1,
-  );
-  const projectedX = start.x + dx * t;
-  const projectedY = start.y + dy * t;
-  return Math.hypot(point.x - projectedX, point.y - projectedY);
-};
-
-const simplifyPolylineRdp = (points: Point[], epsilon: number): Point[] => {
-  if (points.length < 3) {
-    return points.slice();
-  }
-
-  let maxDistance = 0;
-  let splitIndex = 0;
-
-  for (let index = 1; index < points.length - 1; index += 1) {
-    const distance = perpendicularDistanceToSegment(
-      points[index],
-      points[0],
-      points[points.length - 1],
-    );
-    if (distance > maxDistance) {
-      maxDistance = distance;
-      splitIndex = index;
-    }
-  }
-
-  if (maxDistance <= epsilon) {
-    return [points[0], points[points.length - 1]];
-  }
-
-  const left = simplifyPolylineRdp(points.slice(0, splitIndex + 1), epsilon);
-  const right = simplifyPolylineRdp(points.slice(splitIndex), epsilon);
-  return [...left.slice(0, -1), ...right];
-};
-
-const buildPchipSlopes = (xs: number[], ys: number[]) => {
-  const count = xs.length;
-  const h = new Array<number>(count - 1);
-  const delta = new Array<number>(count - 1);
-
-  for (let index = 0; index < count - 1; index += 1) {
-    h[index] = xs[index + 1] - xs[index];
-    delta[index] = h[index] === 0 ? 0 : (ys[index + 1] - ys[index]) / h[index];
-  }
-
-  const slopes = new Array<number>(count).fill(0);
-
-  if (count === 2) {
-    slopes[0] = delta[0];
-    slopes[1] = delta[0];
-    return slopes;
-  }
-
-  for (let index = 1; index < count - 1; index += 1) {
-    if (
-      delta[index - 1] === 0 ||
-      delta[index] === 0 ||
-      Math.sign(delta[index - 1]) !== Math.sign(delta[index])
-    ) {
-      slopes[index] = 0;
-      continue;
-    }
-
-    const w1 = 2 * h[index] + h[index - 1];
-    const w2 = h[index] + 2 * h[index - 1];
-    slopes[index] = (w1 + w2) / (w1 / delta[index - 1] + w2 / delta[index]);
-  }
-
-  const startSlope =
-    ((2 * h[0] + h[1]) * delta[0] - h[0] * delta[1]) / Math.max(1e-8, h[0] + h[1]);
-  slopes[0] =
-    Math.sign(startSlope) !== Math.sign(delta[0])
-      ? 0
-      : Math.sign(delta[0]) !== Math.sign(delta[1]) && Math.abs(startSlope) > Math.abs(delta[0] * 3)
-        ? delta[0] * 3
-        : startSlope;
-
-  const endSlope =
-    ((2 * h[count - 2] + h[count - 3]) * delta[count - 2] - h[count - 2] * delta[count - 3]) /
-    Math.max(1e-8, h[count - 2] + h[count - 3]);
-  slopes[count - 1] =
-    Math.sign(endSlope) !== Math.sign(delta[count - 2])
-      ? 0
-      : Math.sign(delta[count - 2]) !== Math.sign(delta[count - 3]) &&
-          Math.abs(endSlope) > Math.abs(delta[count - 2] * 3)
-        ? delta[count - 2] * 3
-        : endSlope;
-
-  return slopes;
-};
-
-const evaluatePchip = (xs: number[], ys: number[], slopes: number[], x: number) => {
-  const lastIndex = xs.length - 1;
-
-  if (x <= xs[0]) {
-    return ys[0];
-  }
-
-  if (x >= xs[lastIndex]) {
-    return ys[lastIndex];
-  }
-
-  let interval = 0;
-  while (interval < lastIndex - 1 && xs[interval + 1] < x) {
-    interval += 1;
-  }
-
-  const h = xs[interval + 1] - xs[interval];
-  const t = h === 0 ? 0 : (x - xs[interval]) / h;
-  const t2 = t * t;
-  const t3 = t2 * t;
-  const h00 = 2 * t3 - 3 * t2 + 1;
-  const h10 = t3 - 2 * t2 + t;
-  const h01 = -2 * t3 + 3 * t2;
-  const h11 = t3 - t2;
-
-  return (
-    h00 * ys[interval] +
-    h10 * h * slopes[interval] +
-    h01 * ys[interval + 1] +
-    h11 * h * slopes[interval + 1]
-  );
-};
-
-const refitProfileWithPchip = (points: Point[], targetCount: number) => {
-  if (points.length < 3) {
-    return points.slice();
-  }
-
-  const ordered = points
-    .slice()
-    .sort((left, right) => left.y - right.y)
-    .filter((point, index, source) => index === 0 || Math.abs(point.y - source[index - 1].y) > 1e-6);
-
-  if (ordered.length < 3) {
-    return ordered;
-  }
-
-  const ys = ordered.map((point) => point.y);
-  const xs = ordered.map((point) => point.x);
-  const slopes = buildPchipSlopes(ys, xs);
-  const count = Math.max(ordered.length, targetCount);
-
-  return Array.from({ length: count }, (_, index) => {
-    const t = index / Math.max(1, count - 1);
-    const y = lerp(ys[0], ys[ys.length - 1], t);
-    return {
-      x: evaluatePchip(ys, xs, slopes, y),
-      y,
-    };
-  });
-};
-
-const suppressProfileSpikes = (points: Point[]) => {
-  if (points.length < 9) {
-    return points.slice();
-  }
-
-  let current = points.map((point) => ({ ...point }));
-
-  for (let pass = 0; pass < 2; pass += 1) {
-    const next = current.map((point) => ({ ...point }));
-
-    for (let index = 3; index < current.length - 3; index += 1) {
-      const neighborhood = current.slice(index - 3, index + 4).map((point) => point.x);
-      const localMedian = median(neighborhood);
-      const predicted = (current[index - 1].x + current[index + 1].x) / 2;
-      const localStep = average([
-        Math.abs(current[index - 2].x - current[index - 3].x),
-        Math.abs(current[index - 1].x - current[index - 2].x),
-        Math.abs(current[index].x - current[index - 1].x),
-        Math.abs(current[index + 1].x - current[index].x),
-        Math.abs(current[index + 2].x - current[index + 1].x),
-      ]);
-      const edgeZone =
-        index < current.length * 0.16 || index > current.length * 0.84;
-      const threshold = Math.max(0.7, localStep * (edgeZone ? 1.15 : 1.75));
-      const medianDeviation = Math.abs(current[index].x - localMedian);
-      const predictedDeviation = Math.abs(current[index].x - predicted);
-
-      if (medianDeviation > threshold && predictedDeviation > threshold * 0.9) {
-        next[index].x = predicted * 0.72 + localMedian * 0.28;
-      }
-    }
-
-    current = next;
-  }
-
-  return current;
-};
-
-const removeMicroKinks = (points: Point[]) => {
-  if (points.length < 11) {
-    return points.slice();
-  }
-
-  let current = points.map((point) => ({ ...point }));
-
-  for (let pass = 0; pass < 2; pass += 1) {
-    const next = current.map((point) => ({ ...point }));
-
-    for (let index = 2; index < current.length - 2; index += 1) {
-      const window = current.slice(index - 2, index + 3);
-      const xValues = window.map((point) => point.x);
-      const localMedian = median(xValues);
-      const interpolatedX = (current[index - 1].x + current[index + 1].x) / 2;
-      const localStep = average([
-        Math.abs(current[index - 2].x - current[index - 1].x),
-        Math.abs(current[index - 1].x - current[index].x),
-        Math.abs(current[index].x - current[index + 1].x),
-        Math.abs(current[index + 1].x - current[index + 2].x),
-      ]);
-      const deviationFromMedian = Math.abs(current[index].x - localMedian);
-      const deviationFromLine = Math.abs(current[index].x - interpolatedX);
-      const shortReversal =
-        Math.sign(current[index].x - current[index - 1].x) !==
-        Math.sign(current[index + 1].x - current[index].x);
-      const threshold = Math.max(0.42, localStep * 1.2);
-
-      if (shortReversal && deviationFromMedian > threshold && deviationFromLine > threshold * 0.8) {
-        next[index].x = interpolatedX * 0.78 + localMedian * 0.22;
-      }
-    }
-
-    current = next;
-  }
-
-  return current;
-};
 
 const getNearestPointIndexByY = (points: Point[], targetY: number) => {
   let bestIndex = 0;
@@ -374,7 +141,7 @@ const buildGripHoles = (
   profile: Point[],
   supportProfile: Point[] = [],
 ): { holes: ToolHole[]; resolvedWidthMm: number; autoWidened: boolean } => {
-  if (totalHeight < 80 || profile.length < 2) {
+  if (profile.length < 2) {
     return {
       holes: [],
       resolvedWidthMm: requestedWidthMm,
@@ -477,20 +244,6 @@ const buildSupportSideProfile = (
     x: index === 0 || index === lastIndex ? 0 : smoothedXs[index],
     y: point.y,
   }));
-};
-
-const buildCircularHolePolygon = (hole: ToolHole, segments = 28) => {
-  const points: Point[] = [];
-
-  for (let index = 0; index < segments; index += 1) {
-    const angle = (Math.PI * 2 * index) / segments;
-    points.push({
-      x: hole.center.x + Math.cos(angle) * hole.radius,
-      y: hole.center.y + Math.sin(angle) * hole.radius,
-    });
-  }
-
-  return points;
 };
 
 const isPointInsidePolygon = (point: Point, polygon: Point[]) => {
@@ -657,6 +410,8 @@ export const buildRibToolOutline = (
   referenceBounds?: { minY: number; maxY: number },
   printFriendliness = 58,
   manualAnchors?: ProfileAnchors | null,
+  shapeBoost = 1,
+  photoTransform?: PhotoEdgeTransform,
 ): ToolOutlineResult => {
   if (workProfile.length < 2) {
     return {
@@ -677,69 +432,91 @@ export const buildRibToolOutline = (
   const sourceMaxY = referenceBounds?.maxY ?? bounds.maxY;
   const silhouetteHeight = Math.max(1, sourceMaxY - sourceMinY);
   const scaleY = toolHeightMm / silhouetteHeight;
-  const totalWidthMm = toolWidthMm;
-  const totalHeight = toolHeightMm;
+  const totalHeight = (bounds.maxY - bounds.minY) * scaleY;
 
   const rawDepthsPx = workProfile.map((point) =>
     side === "left" ? profileMaxX - point.x : point.x - profileMinX,
   );
   const sourceDepthsMm = rawDepthsPx.map((depth) => Math.max(0, depth * scaleY));
   const sourceMaxDepthMm = Math.max(0, ...sourceDepthsMm);
-  const minimumBackMaterialMm = clamp(totalWidthMm * 0.24, 13, 19);
-  const maxAllowedDepthMm = Math.max(8, totalWidthMm - minimumBackMaterialMm);
-  const depthScale = sourceMaxDepthMm > maxAllowedDepthMm ? maxAllowedDepthMm / sourceMaxDepthMm : 1;
-  const macroDepthsMm = smoothSeries(sourceDepthsMm, 8);
-  const mappedDepthsMm = sourceDepthsMm.map((depth, index) => {
-    const detail = depth - macroDepthsMm[index];
-    const preservedDepth = macroDepthsMm[index] + detail * 1.08;
-    return clamp(preservedDepth * depthScale, 0, maxAllowedDepthMm);
-  });
-  const cavityDepthMm = Math.max(0, ...mappedDepthsMm);
+  const minimumBackMaterialMm = clamp(toolWidthMm * 0.24, 13, 19);
+  // A deep relief needs a wider backing. Keep the vessel's horizontal scale.
+  const totalWidthMm = Math.max(toolWidthMm, sourceMaxDepthMm + minimumBackMaterialMm);
 
   const profile = workProfile.map((point, index) => {
     return {
-      x: totalWidthMm - mappedDepthsMm[index],
-      y: (point.y - sourceMinY) * scaleY,
+      x: totalWidthMm - sourceDepthsMm[index],
+      y: (point.y - bounds.minY) * scaleY,
     };
   });
   const mappedAnchorHints = manualAnchors
     ? {
         top: {
           x: totalWidthMm,
-          y: (manualAnchors.top.y - sourceMinY) * scaleY,
+          y: (manualAnchors.top.y - bounds.minY) * scaleY,
         },
         bottom: {
           x: totalWidthMm,
-          y: (manualAnchors.bottom.y - sourceMinY) * scaleY,
+          y: (manualAnchors.bottom.y - bounds.minY) * scaleY,
         },
       }
     : null;
-  const stabilizedProfile = suppressProfileSpikes(profile);
+  // Die Arbeitskante als glatte Kurve in mm (lib/curve-fitting.ts). Früher wurden
+  // hier Eckpunkte ausgewählt (RDP) und eine Kurve exakt durch sie gelegt (PCHIP);
+  // dabei landeten gerade Ausreißer als Eckpunkte, und die Kurve wurde an jedem
+  // Hoch- und Tiefpunkt flach – sichtbare Dellen und Plateaus am Rib.
+  // Druckoptimierung steuert die Glättungslänge entlang der Kante:
+  // 0 → 3 mm (sehr formtreu), 40 (Standard) → gut 6,5 mm, 100 → 12 mm (sehr ruhig).
+  // Lippe und Fuß bleiben erhalten, wo die Kurve über mehr als 2 mm Länge mehr als
+  // RIB_EDGE_TOLERANCE_MM von der erkannten Kante abweichen würde.
   const friendlinessFactor = clamp(printFriendliness / 100, 0, 1);
-  const simplifyToleranceMm = clamp(
-    (0.18 + cavityDepthMm * 0.014) * lerp(0.72, 3.2, friendlinessFactor),
-    0.24,
-    2.8,
-  );
-  const simplifiedProfile = simplifyPolylineRdp(stabilizedProfile, simplifyToleranceMm);
-  const targetProfileCount = clamp(
-    Math.max(
-      Math.round(totalHeight / lerp(1.25, 4.0, friendlinessFactor)),
-      Math.round(simplifiedProfile.length * lerp(3.4, 1.4, friendlinessFactor)),
-    ),
-    24,
-    132,
-  );
   const topY = 0;
   const bottomY = totalHeight;
   const outerLeftX = 0;
-  const denseProfile = removeMicroKinks(
-    suppressProfileSpikes(refitProfileWithPchip(simplifiedProfile, Math.round(targetProfileCount))),
+  // Kerbenschutz (lib/curve-fitting.ts, findNotchIndices): Rillen zwischen zwei
+  // Wölbungen – an der Rib Spitzen – bleiben spitz; geglättet wird nur zwischen ihnen.
+  const { points: smoothedProfile, notches } = smoothCurvePreservingNotches(profile, {
+    periodMm: lerp(3, 12, friendlinessFactor),
+    tolerance: RIB_EDGE_TOLERANCE_MM,
+    featureLengthMm: 2,
+    sampleStep: 0.5,
+  });
+  // Formverstärkung (optional): Bögen zwischen Kerben tiefer machen, weil gedrehte und
+  // glasierte Gefäße flacher werden als die Rib (docs/decisions.md, R-005). Die Bögen
+  // dürfen dabei nicht tiefer ins Material gehen als die übrige Kante.
+  const automatic = deepenArcsBetweenNotches(
+    smoothedProfile,
+    notches,
+    clamp(shapeBoost, 1, MAX_SHAPE_BOOST),
+    minimumBackMaterialMm,
   );
-  const provisionalSupportProfile = buildSupportSideProfile(denseProfile, totalWidthMm, []);
-  const holePlan = buildGripHoles(totalWidthMm, totalHeight, denseProfile, provisionalSupportProfile);
+  const photoEdge: Point[] = [];
+  const direction = side === "right" ? 1 : -1;
+  const originX = side === "right" ? profileMinX : profileMaxX;
+  const edited = photoTransform ? automatic.map(point => {
+    const source = photoTransform.toPhoto({
+      x: originX + direction * (totalWidthMm - point.x) / scaleY,
+      y: bounds.minY + point.y / scaleY,
+    });
+    const delta = photoTransform.strokes.reduce((sum, stroke) => sum + strokeOffset(stroke, source.y), 0);
+    const editedPhoto = { x: source.x + delta, y: source.y };
+    photoEdge.push(editedPhoto);
+    if (!delta) return point;
+    const corrected = photoTransform.fromPhoto(editedPhoto);
+    return {
+      x: totalWidthMm - direction * (corrected.x - originX) * scaleY,
+      y: (corrected.y - bounds.minY) * scaleY,
+    };
+  }) : automatic;
+  const backingShift = photoTransform?.strokes.length
+    ? Math.max(0, minimumBackMaterialMm - Math.min(...edited.map(p => p.x)))
+    : 0;
+  const denseProfile = backingShift ? edited.map(p => ({ x: p.x + backingShift, y: p.y })) : edited;
+  const backingWidth = totalWidthMm + backingShift;
+  const provisionalSupportProfile = buildSupportSideProfile(denseProfile, backingWidth, []);
+  const holePlan = buildGripHoles(backingWidth, totalHeight, denseProfile, provisionalSupportProfile);
   const finalProfile = denseProfile.map((point) => ({
-    x: point.x + (holePlan.resolvedWidthMm - totalWidthMm),
+    x: point.x + (holePlan.resolvedWidthMm - backingWidth),
     y: point.y,
   }));
   const finalAnchorHints = mappedAnchorHints
@@ -786,19 +563,20 @@ export const buildRibToolOutline = (
             ...finalProfile.slice(1),
             { x: outerLeftX, y: bottomY },
           ],
+    photoEdge,
     profile: finalProfile,
     workEdge: finalProfile,
     holes,
     anchors: denseAnchors,
     resolvedWidthMm: holePlan.resolvedWidthMm,
-    autoWidened: holePlan.autoWidened,
+    autoWidened: holePlan.resolvedWidthMm > toolWidthMm + 0.001,
   };
 };
 
 const buildHolePath = (hole: ToolHole, segments = 40) => {
   const path = new THREE.Path();
 
-  for (let index = 0; index <= segments; index += 1) {
+  for (let index = 0; index < segments; index += 1) {
     const angle = (Math.PI * 2 * index) / segments;
     const x = hole.center.x + Math.cos(angle) * hole.radius;
     const y = hole.center.y + Math.sin(angle) * hole.radius;
@@ -908,12 +686,13 @@ const getRibBevelSettings = (thicknessMm: number, bevelStrength = 68) => {
 
   const bevelSize = clamp(thicknessMm * profile.bevelSizeFactor, 0.35, 5.2);
   const bevelThickness = clamp(thicknessMm * profile.bevelThicknessFactor, 0.2, 3.4);
-  const depth = clamp(thicknessMm * profile.coreDepthFactor, 1.2, thicknessMm);
+  const nominalCore = thicknessMm * profile.coreDepthFactor;
+  const depth = thicknessMm * nominalCore / (nominalCore + 2 * bevelThickness);
 
   return {
     bevelEnabled: true,
     bevelSize,
-    bevelThickness,
+    bevelThickness: (thicknessMm - depth) / 2,
     bevelSegments: profile.bevelSegments,
     curveSegments: profile.curveSegments,
     steps: 1,
@@ -937,9 +716,49 @@ export function createRibExtrudeGeometry(
     }),
   );
 
-  return new THREE.ExtrudeGeometry(shape, getRibBevelSettings(thicknessMm, bevelStrength));
+  const settings = getRibBevelSettings(thicknessMm, bevelStrength);
+  // Three offsets each bevel ring along a miter capped at sqrt(2). Limit the
+  // inward offset before adjacent vertices can swap order on short convex edges.
+  const polygon = ensureOrientation(outline, false);
+  const corners = polygon.map((point, index) => {
+    const before = polygon[(index + polygon.length - 1) % polygon.length];
+    const after = polygon[(index + 1) % polygon.length];
+    const incoming = new THREE.Vector2(point.x - before.x, point.y - before.y).normalize();
+    const outgoing = new THREE.Vector2(after.x - point.x, after.y - point.y).normalize();
+    const tangent = incoming.clone().add(outgoing).normalize();
+    const distance = Math.min(Math.SQRT2, 1 / Math.max(1e-8, tangent.dot(outgoing)));
+    return new THREE.Vector2(-tangent.y, tangent.x).multiplyScalar(distance);
+  });
+  let size = settings.bevelSize;
+  for (let i = 0; i < polygon.length; i++) {
+    const j = (i + 1) % polygon.length;
+    const edge = new THREE.Vector2(polygon[j].x - polygon[i].x, polygon[j].y - polygon[i].y);
+    const length = edge.length();
+    const contraction = corners[i].clone().sub(corners[j]).dot(edge.normalize());
+    if (contraction > 0) size = Math.min(size, 0.95 * length / contraction);
+    // A steep corner can retain edge length yet fold in Y and cross the end cap.
+    // Preserve row ordering on both the working side and the support side.
+    const deltaY = polygon[j].y - polygon[i].y;
+    const insetDeltaY = corners[i].y - corners[j].y;
+    if (deltaY * insetDeltaY > 0) size = Math.min(size, 0.95 * deltaY / insetDeltaY);
+    for (const hole of holes) {
+      const wall = distancePointToSegment(hole.center, polygon[i], polygon[j]) - hole.radius;
+      size = Math.min(size, Math.max(0, wall / (2 * Math.SQRT2 + 0.1)));
+    }
+  }
+  for (let i = 1; i < holes.length; i++) {
+    const a = holes[i - 1], b = holes[i];
+    const gap = Math.hypot(a.center.x - b.center.x, a.center.y - b.center.y) - a.radius - b.radius;
+    size = Math.min(size, Math.max(0, gap / (2 * Math.SQRT2 + 0.1)));
+  }
+  return new THREE.ExtrudeGeometry(shape, { ...settings, bevelSize: size, bevelOffset: -size });
 }
 
+export function measureRibGeometry(geometry: THREE.BufferGeometry) {
+  geometry.computeBoundingBox();
+  const size = geometry.boundingBox!.getSize(new THREE.Vector3());
+  return { width: size.x, height: size.y, thickness: size.z };
+}
 export function createExtrudedStl(
   workProfile: Point[],
   imageWidth: number,
@@ -952,6 +771,7 @@ export function createExtrudedStl(
   printFriendliness = 58,
   manualAnchors?: ProfileAnchors | null,
   bevelStrength = 68,
+  shapeBoost = 1,
 ) {
   if (workProfile.length < 6) {
     throw new Error("Nicht genug Konturpunkte fuer den STL-Export.");
@@ -967,13 +787,14 @@ export function createExtrudedStl(
     referenceBounds,
     printFriendliness,
     manualAnchors,
+    shapeBoost,
   );
-  const toolOutline = ensureOrientation(toolGeometry.outline, false);
-  const holePolygons = toolGeometry.holes.map((hole) =>
-    ensureOrientation(buildCircularHolePolygon(hole), true),
-  );
-  const geometry = createRibExtrudeGeometry(toolOutline, toolGeometry.holes, thicknessMm, bevelStrength);
+  return exportRibOutline(toolGeometry.outline, toolGeometry.holes, thicknessMm, bevelStrength).buffer;
+}
 
+export function exportRibOutline(outline: Point[], holes: ToolHole[], thicknessMm: number, bevelStrength: number) {
+  const geometry = createRibExtrudeGeometry(ensureOrientation(outline, false), holes, thicknessMm, bevelStrength);
+  const dimensions = measureRibGeometry(geometry);
   // Rotate to standing orientation: top of rib (narrow end) at bottom for printing.
   // 1) Stand upright: -90° X
   // 2) Flip right-side-up: 180° Z
@@ -986,15 +807,20 @@ export function createExtrudedStl(
   const bb = geometry.boundingBox!;
   geometry.translate(-bb.min.x, -bb.min.y, -bb.min.z);
 
+  if (!hasClosedSurface(geometry.getAttribute("position"))) {
+    geometry.dispose();
+    throw new Error("Die STL-Fläche lässt sich für diese Kontur nicht geschlossen erzeugen. Prüfe Start und Ende oder verringere die Fase.");
+  }
+
   geometry.computeVertexNormals();
 
   const mesh = new THREE.Mesh(geometry, new THREE.MeshNormalMaterial());
   const exporter = new STLExporter();
-  const stl = exporter.parse(mesh) as string;
+  // Binary STL stores the same triangles without allocating a large text representation.
+  const stl = exporter.parse(mesh, { binary: true });
 
   geometry.dispose();
-  mesh.geometry.dispose();
   (mesh.material as THREE.Material).dispose();
 
-  return stl;
+  return { buffer: stl.buffer, dimensions };
 }

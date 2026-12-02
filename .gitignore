@@ -1,9 +1,20 @@
 .next
 node_modules
-.env.local
-.env.*.local
+.env
+.env.*
+!.env.example
 
 .vercel
 playwright-report
 test-results
 tsconfig.tsbuildinfo
+
+# Segmentierungs-Labor: große Modelle und kopierte Laufzeit-Dateien (npm run lab:models)
+.lab-models
+public/lab-assets
+public/mediapipe
+reports/segmentation
+/out
+
+# Local Wrangler state and generated bundles
+.wrangler

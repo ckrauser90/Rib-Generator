@@ -2,7 +2,11 @@
 
 import { ChangeEvent, KeyboardEvent, useEffect, useState } from "react";
 import styles from "../page.module.css";
+import { SegmenterControl } from "./SegmenterControl";
+import { ShrinkageControl } from "./ShrinkageControl";
 import { SliderControl } from "./SliderControl";
+import { SHAPE_BOOST_TOOLTIP, formatShapeBoost } from "../shape-boost";
+import type { SegmenterKind } from "../segmenter-choice";
 
 export type DesktopRibbonProps = {
   bevelStrength: number;
@@ -12,6 +16,10 @@ export type DesktopRibbonProps = {
   heightInput: string;
   horizontalCorrectionDeg: number;
   printFriendliness: number;
+  shapeBoost: number;
+  shrinkagePercent: number;
+  segmenter: SegmenterKind;
+  targetHeightMm: number;
   thicknessInput: string;
   widthInput: string;
   onBevelStrengthChange: (value: number) => void;
@@ -24,6 +32,9 @@ export type DesktopRibbonProps = {
   onHorizontalCorrectionChange: (value: number) => void;
   onPrintFriendlinessChange: (value: number) => void;
   onReset: () => void;
+  onShapeBoostChange: (value: number) => void;
+  onShrinkageChange: (percent: number) => void;
+  onSegmenterChange: (value: SegmenterKind) => void;
   onThicknessBlur: (value: string) => void;
   onThicknessInputChange: (value: string) => void;
   onThicknessKeyDown: (event: KeyboardEvent<HTMLInputElement>) => void;
@@ -40,6 +51,10 @@ export function DesktopRibbon({
   heightInput,
   horizontalCorrectionDeg,
   printFriendliness,
+  shapeBoost,
+  shrinkagePercent,
+  segmenter,
+  targetHeightMm,
   thicknessInput,
   widthInput,
   onBevelStrengthChange,
@@ -52,6 +67,9 @@ export function DesktopRibbon({
   onHorizontalCorrectionChange,
   onPrintFriendlinessChange,
   onReset,
+  onShapeBoostChange,
+  onShrinkageChange,
+  onSegmenterChange,
   onThicknessBlur,
   onThicknessInputChange,
   onThicknessKeyDown,
@@ -84,7 +102,7 @@ export function DesktopRibbon({
       <div className={styles.ribbonGroup}>
         <span className={styles.ribbonLabel}>Maße (mm)</span>
         <div className={styles.dimRow}>
-          <label className={styles.dimField}>
+          <label className={styles.dimField} title="Höhe nach dem Brand. Die Rib wird um die Schwindung größer gebaut.">
             H{" "}
             <input
               type="number"
@@ -137,9 +155,20 @@ export function DesktopRibbon({
 
       <div className={styles.ribbonDivider} />
 
+      <ShrinkageControl
+        percent={shrinkagePercent}
+        targetHeightMm={targetHeightMm}
+        variant="desktop"
+        onChange={onShrinkageChange}
+      />
+
+      <SegmenterControl value={segmenter} variant="desktop" onChange={onSegmenterChange} />
+
+      <div className={styles.ribbonDivider} />
+
       <div className={styles.sliderRow}>
         <SliderControl
-          label="Glättung" value={curveSmoothing} min={0} max={100} step={1} defaultValue={34}
+          label="Glättung" value={curveSmoothing} min={0} max={100} step={1} defaultValue={10}
           tooltip="Glättet die erkannte Kontur. Höhere Werte erzeugen weichere Kurven, niedrigere erhalten mehr Originaltreue."
           disabled={!canFineTune} onChange={onCurveSmoothingChange}
           className={styles.sliderCell} sliderClassName={styles.ribbonSlider}
@@ -154,12 +183,20 @@ export function DesktopRibbon({
           testId="horizontal-correction-slider"
           tipId="d-horizon" openTipId={openTipId} onTipOpen={setOpenTipId} />
         <SliderControl
-          label="Druckoptimierung" value={printFriendliness} min={0} max={100} step={1} defaultValue={58}
+          label="Druckoptimierung" value={printFriendliness} min={0} max={100} step={1} defaultValue={40}
           tooltip="Optimiert das Profil für den 3D-Druck. Höhere Werte vermeiden Überhänge und dünne Stellen."
           disabled={!canFineTune} onChange={onPrintFriendlinessChange}
           className={styles.sliderCell} sliderClassName={styles.ribbonSlider}
           testId="print-friendliness-slider"
           tipId="d-print" openTipId={openTipId} onTipOpen={setOpenTipId} />
+        <SliderControl
+          label="Formverstärkung" value={shapeBoost} min={1} max={2.5} step={0.1} defaultValue={1}
+          formatValue={formatShapeBoost}
+          tooltip={SHAPE_BOOST_TOOLTIP}
+          disabled={!canFineTune} onChange={onShapeBoostChange}
+          className={styles.sliderCell} sliderClassName={styles.ribbonSlider}
+          testId="shape-boost-slider"
+          tipId="d-boost" openTipId={openTipId} onTipOpen={setOpenTipId} />
         <SliderControl
           label="3D-Fase" value={bevelStrength} min={0} max={100} step={1} defaultValue={68}
           tooltip="Fügt eine abgerundete Fase an den 3D-Kanten hinzu. Höhere Werte erzeugen stärkere Kantenverrundung."

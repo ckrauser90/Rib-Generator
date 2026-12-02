@@ -83,12 +83,21 @@ export const buildPreparedToolProfile = ({
   const trimmedProfile = activeAnchors
     ? trimProfileBetweenAnchors(profile, activeAnchors)
     : profile;
-  const correctedProfile = applyHorizontalCorrection(trimmedProfile, horizontalCorrectionDeg);
+  const fullProfile = applyHorizontalCorrection(profile, horizontalCorrectionDeg);
+  const start = profile.indexOf(trimmedProfile[0]);
+  const correctedProfile = fullProfile.slice(start, start + trimmedProfile.length);
+  const fullBounds = getProfileReferenceBounds(fullProfile);
+  const originalBounds = getProfileReferenceBounds(profile);
 
   return {
     correctedProfile,
     correctedReferenceBounds:
-      getProfileReferenceBounds(correctedProfile) ?? referenceBounds ?? undefined,
+      referenceBounds && fullBounds && originalBounds
+        ? {
+            minY: referenceBounds.minY + (fullBounds.minY - originalBounds.minY),
+            maxY: referenceBounds.maxY + (fullBounds.maxY - originalBounds.maxY),
+          }
+        : fullBounds ?? referenceBounds ?? undefined,
     trimmedProfile,
   };
 };

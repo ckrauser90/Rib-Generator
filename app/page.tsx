@@ -1,14 +1,20 @@
 "use client";
 
-import { useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from "react";
 import type { Point, ToolHole, WorkProfileSide } from "../lib/contour";
 import type { RasterSource } from "../lib/perspective";
-import type { AnchorHandle } from "./anchor-utils";
+import { trimProfileBetweenAnchors, type AnchorHandle } from "./anchor-utils";
 import {
   createEmptyAnchorConfirmationState,
   createEmptyAnchorOverrideState,
+  type AnchorConfirmationState,
+  type AnchorOverrideState,
 } from "./anchor-edit-workflow";
+import { EdgeReview } from "./components/EdgeReview";
+import edgeStyles from "./components/edge-review.module.css";
+import type { EdgeStroke } from "../lib/edge-edit";
 import { DesktopRibbon } from "./components/DesktopRibbon";
+import { EasyFlow } from "./components/easy/EasyFlow";
 import { MobileBottomBar, type MobileTab } from "./components/MobileBottomBar";
 import { PhotoPanel } from "./components/PhotoPanel";
 import { Preview3DPanel } from "./components/Preview3DPanel";
@@ -31,10 +37,52 @@ import { usePageSessionActions } from "./page-session-actions";
 import { usePageViewModel } from "./page-view-model";
 import styles from "./page.module.css";
 import { useToolDimensionInputs } from "./tool-dimension-inputs";
+import { DEFAULT_SHRINKAGE_PERCENT, applyShrinkage } from "./shrinkage";
+import { DEFAULT_SHAPE_BOOST } from "./shape-boost";
+import { readModeFromSearch, type AppMode, type EasyStep } from "./easy-flow";
+import { readTestMode, useTestLog } from "./test-log";
+import { resetInteractiveSegmenter } from "../lib/interactive-segmenter";
+import type { PhotoCheckResult } from "../lib/photo-check";
+import { useEasyAutoDetect, useEasyAutoSide } from "./easy-flow-effects";
+import {
+  DEFAULT_SEGMENTER,
+  SEGMENTER_OPTIONS,
+  readStoredSegmenter,
+  resolveSegmenterChoice,
+  writeStoredSegmenter,
+  type SegmenterKind,
+} from "./segmenter-choice";
 
+type SideEdits = { strokes: EdgeStroke[]; pins: number[] };
+const NO_EDITS: SideEdits = { strokes: [], pins: [] };
 const DEFAULT_TOOL_WIDTH_MM = 65;
 
+type AnchorSnapshot = {
+  manual: AnchorOverrideState;
+  draft: AnchorOverrideState;
+  confirmed: AnchorConfirmationState;
+  editing: boolean;
+};
+
 export default function Home() {
+  // Einfacher Ablauf ist der Standard; `?modus=pro` oder der Knopf öffnet die
+  // bisherige Oberfläche. Beide arbeiten auf demselben Zustand (docs/decisions.md R-001).
+  const [mode, setMode] = useState<AppMode>("easy");
+  const [easyStep, setEasyStep] = useState<EasyStep>("foto");
+  const [tipsOpen, setTipsOpen] = useState(false);
+  const [correctionMode, setCorrectionMode] = useState(false);
+  const [sideChosenByHand, setSideChosenByHand] = useState(false);
+  const [resizeTick, setResizeTick] = useState(0);
+  const [segmenter, setSegmenter] = useState<SegmenterKind>(DEFAULT_SEGMENTER);
+  const [photoCheck, setPhotoCheck] = useState<PhotoCheckResult | null>(null);
+  // Testmodus (`?test=1`): protokolliert Aufnahme-Versuche zur Auswertung (R-012).
+  const [testMode, setTestMode] = useState(false);
+  const testLog = useTestLog(testMode);
+  const correctionTapsRef = useRef(0);
+  const changeSegmenter = useCallback((next: SegmenterKind) => {
+    setSegmenter(next);
+    writeStoredSegmenter(next);
+  }, []);
   const [sourceRaster, setSourceRaster] = useState<RasterSource | null>(null);
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [promptPoint, setPromptPoint] = useState<Point | null>(null);
@@ -64,10 +112,22 @@ export default function Home() {
   );
   const [toolAutoWidened, setToolAutoWidened] = useState(false);
   const [workProfileSide, setWorkProfileSide] = useState<WorkProfileSide>("right");
-  const [curveSmoothing, setCurveSmoothing] = useState(34);
-  const [printFriendliness, setPrintFriendliness] = useState(58);
+  const [photoEdge, setPhotoEdge] = useState<Point[]>([]);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [edits, setEdits] = useState<{ image: RasterSource | null; left: SideEdits; right: SideEdits }>({
+    image: null, left: NO_EDITS, right: NO_EDITS,
+  });
+  const { strokes, pins } = edits.image === sourceRaster ? edits[workProfileSide] : NO_EDITS;
+  const changeEdits = (next: Partial<SideEdits>) => setEdits(previous => ({
+    ...(previous.image === sourceRaster ? previous : { left: NO_EDITS, right: NO_EDITS }),
+    image: sourceRaster, [workProfileSide]: { ...(previous.image === sourceRaster ? previous[workProfileSide] : NO_EDITS), ...next },
+  }));
+  const [curveSmoothing, setCurveSmoothing] = useState(10);
+  const [printFriendliness, setPrintFriendliness] = useState(40);
   const [bevelStrength, setBevelStrength] = useState(68);
   const [horizontalCorrectionDeg, setHorizontalCorrectionDeg] = useState(0);
+  const [shrinkagePercent, setShrinkagePercent] = useState(DEFAULT_SHRINKAGE_PERCENT);
+  const [shapeBoost, setShapeBoost] = useState(DEFAULT_SHAPE_BOOST);
   const {
     commitHeightInput,
     commitThicknessInput,
@@ -90,6 +150,9 @@ export default function Home() {
   } = useToolDimensionInputs({
     defaultWidthMm: DEFAULT_TOOL_WIDTH_MM,
   });
+  // Die eingegebene Höhe ist das Maß nach dem Brand; Rib, Vorschau und STL nutzen
+  // die um die Schwindung vergrößerte Höhe (app/shrinkage.ts).
+  const ribHeightMm = applyShrinkage(toolHeightMm, shrinkagePercent);
   const [status, setStatus] = useState<string>(pageText.initialStatus);
   const [segmenterState, setSegmenterState] = useState<
     "loading" | "ready" | "error"
@@ -107,6 +170,21 @@ export default function Home() {
   const [draftAnchorOverrides, setDraftAnchorOverrides] = useState(
     createEmptyAnchorOverrideState,
   );
+  const [heightConfirmed, setHeightConfirmed] = useState(false);
+  const [anchorUndo, setAnchorUndo] = useState<AnchorSnapshot | null>(null);
+  const anchorDragStartRef = useRef<AnchorSnapshot | null>(null);
+  const anchorSnapshot = (): AnchorSnapshot => ({
+    manual: manualAnchorOverrides,
+    draft: draftAnchorOverrides,
+    confirmed: anchorsConfirmed,
+    editing: anchorEditMode,
+  });
+  useEffect(() => { setHeightConfirmed(false); }, [sourceRaster, toolHeightMm]);
+  useEffect(() => {
+    setAnchorUndo(null);
+    anchorDragStartRef.current = null;
+  }, [sourceRaster, leftWorkProfile, rightWorkProfile, workProfileSide]);
+
   const [lensPoint, setLensPoint] = useState<Point | null>(null);
   const [mobileTab, setMobileTab] = useState<MobileTab>("foto");
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
@@ -145,6 +223,7 @@ export default function Home() {
     setManualAnchorOverrides,
     setMarkerConfirmed,
     setMarkerPlacementMode,
+    setPhotoCheck,
     setProfileImageSize,
     setPromptPoint,
     setReferenceBounds,
@@ -157,6 +236,7 @@ export default function Home() {
     setToolHoles,
     setToolOutline,
     setToolProfile,
+    setPhotoEdge,
     setUsableColumns,
   });
 
@@ -205,18 +285,43 @@ export default function Home() {
     workProfileSide,
   });
 
-  useSegmenterLifecycle({ setSegmenterState, setStatus });
+  const [segmenterLoadAttempt, setSegmenterLoadAttempt] = useState(0);
+  useSegmenterLifecycle({ attempt: segmenterLoadAttempt, setSegmenterState, setStatus });
   useImageUrlCleanup(imageUrl);
+  const easyActiveSegment = useMemo(
+    () => (mode === "easy" && imageAnchors ? trimProfileBetweenAnchors(displayWorkProfile, imageAnchors) : undefined),
+    [displayWorkProfile, imageAnchors, mode],
+  );
   usePreviewCanvasEffect({
+    activeSegment: mode === "easy" && !anchorEditMode && photoEdge.length ? photoEdge : easyActiveSegment,
     canvasRef,
     displayContour,
     displayWorkProfile,
     draggingAnchor,
+    fitToParent: mode === "easy",
     imageAnchors,
     lensPoint,
     mobileTab,
     promptPoint,
+    redrawKey: `${mode}-${easyStep}-${resizeTick}`,
+    showPromptPoint: mode === "pro",
     sourceRaster,
+  });
+  useEasyAutoDetect({
+    mode,
+    promptPoint,
+    segmenterState,
+    setMarkerConfirmed,
+    setPromptPoint,
+    setStatus,
+    sourceRaster,
+  });
+  useEasyAutoSide({
+    leftWorkProfile,
+    mode,
+    rightWorkProfile,
+    setWorkProfileSide,
+    sideChosenByHand,
   });
   useSegmentationEffect({
     anchorEditMode,
@@ -228,15 +333,17 @@ export default function Home() {
     printFriendliness,
     promptPoint,
     resetDetectedGeometry,
+    segmenter,
     segmenterState,
     setSegmenting,
     setStatus,
     sourceRaster,
-    toolHeightMm,
+    toolHeightMm: ribHeightMm,
     toolWidthMm,
     workProfileSide,
   });
   useToolGeometryEffect({
+    strokes,
     anchorEditMode,
     applyToolGeometryState,
     currentAnchorOverride,
@@ -249,7 +356,8 @@ export default function Home() {
     printFriendliness,
     profileImageSize,
     referenceBounds,
-    toolHeightMm,
+    shapeBoost,
+    toolHeightMm: ribHeightMm,
     toolWidthMm,
     workProfileSide,
   });
@@ -270,7 +378,9 @@ export default function Home() {
     handleDragOver,
     handleDrop,
     handleFile,
+    handleImageUpload,
     resetCurrentAnchors,
+    retargetPrompt,
     selectSide,
   } = usePageHandlers({
     anchorEditMode,
@@ -296,7 +406,6 @@ export default function Home() {
     markerConfirmed,
     markerPlacementMode,
     printFriendliness,
-    profileImageSize,
     promptPoint,
     referenceBounds,
     resetAnchorWorkflow,
@@ -320,7 +429,7 @@ export default function Home() {
     status,
     thicknessMm,
     toolAutoWidened,
-    toolHeightMm,
+    toolHeightMm: ribHeightMm,
     toolHoles,
     toolOutline,
     toolProfile,
@@ -338,6 +447,10 @@ export default function Home() {
     heightInput,
     horizontalCorrectionDeg,
     printFriendliness,
+    shapeBoost,
+    segmenter,
+    shrinkagePercent,
+    targetHeightMm: toolHeightMm,
     thicknessInput,
     widthInput,
     onBevelStrengthChange: setBevelStrength,
@@ -352,6 +465,9 @@ export default function Home() {
     onHorizontalCorrectionChange: setHorizontalCorrectionDeg,
     onPrintFriendlinessChange: setPrintFriendliness,
     onReset: resetSelection,
+    onShapeBoostChange: setShapeBoost,
+    onSegmenterChange: changeSegmenter,
+    onShrinkageChange: setShrinkagePercent,
     onThicknessBlur: commitThicknessInput,
     onThicknessInputChange: setThicknessInput,
     onThicknessKeyDown: handleThicknessKeyDown,
@@ -372,6 +488,10 @@ export default function Home() {
     mobileSheetOpen,
     mobileTab,
     printFriendliness,
+    shapeBoost,
+    segmenter,
+    shrinkagePercent,
+    targetHeightMm: toolHeightMm,
     thicknessInput,
     widthInput,
     onBevelStrengthChange: setBevelStrength,
@@ -385,6 +505,9 @@ export default function Home() {
     onHorizontalCorrectionChange: setHorizontalCorrectionDeg,
     onPrintFriendlinessChange: setPrintFriendliness,
     onReset: resetSelection,
+    onShapeBoostChange: setShapeBoost,
+    onSegmenterChange: changeSegmenter,
+    onShrinkageChange: setShrinkagePercent,
     onTabChange: setMobileTab,
     onThicknessBlur: commitThicknessInput,
     onThicknessInputChange: setThicknessInput,
@@ -425,6 +548,238 @@ export default function Home() {
     onSelectSide: selectSide,
   });
 
+  // ── Einfacher Ablauf ──
+  useEffect(() => {
+    setMode(readModeFromSearch(window.location.search));
+    setTestMode(readTestMode(window.location.search));
+    setSegmenter(resolveSegmenterChoice(window.location.search, readStoredSegmenter()));
+  }, []);
+
+  // Neues Foto geladen: weiter zu Start/Ende, Seite wieder automatisch wählen.
+  useEffect(() => {
+    if (!sourceRaster) return;
+    setEasyStep("kontur");
+    setCorrectionMode(false);
+    setSideChosenByHand(false);
+    correctionTapsRef.current = 0;
+  }, [sourceRaster]);
+
+  const { annotate: annotateTest } = testLog;
+  useEffect(() => {
+    if (!photoCheck) return;
+    annotateTest({ photoCheck: { issues: photoCheck.issues.map((issue) => issue.id), metrics: photoCheck.metrics } });
+  }, [annotateTest, photoCheck]);
+
+  // Der eingepasste Canvas muss neu gezeichnet werden, wenn sich der Platz ändert.
+  useEffect(() => {
+    let frame = 0;
+    const onResize = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setResizeTick((tick) => tick + 1));
+    };
+    window.addEventListener("resize", onResize);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("resize", onResize);
+    };
+  }, []);
+
+  const switchMode = useCallback((nextMode: AppMode) => {
+    setMode(nextMode);
+    setTipsOpen(false);
+    setCorrectionMode(false);
+    try {
+      const url = new URL(window.location.href);
+      if (nextMode === "pro") url.searchParams.set("modus", "pro");
+      else url.searchParams.delete("modus");
+      window.history.replaceState(null, "", url);
+    } catch {
+      // Adresse nicht änderbar (z. B. eingebettet): Der Modus gilt dann nur bis zum Neuladen.
+    }
+  }, []);
+
+  const handleEasyCanvasClick = (event: MouseEvent<HTMLCanvasElement>) => {
+    if (!correctionMode) return;
+    if (retargetPrompt(event)) {
+      correctionTapsRef.current += 1;
+      setCorrectionMode(false);
+      setSideChosenByHand(false);
+    }
+  };
+
+  const toggleEasySide = () => {
+    setAnchorUndo(null);
+    // Gezogene, noch nicht übernommene Punkte der bisherigen Seite bleiben erhalten.
+    if (anchorEditMode) applyAnchorEditing();
+    setWorkProfileSide(workProfileSide === "left" ? "right" : "left");
+    setSideChosenByHand(true);
+  };
+
+  const createEasyRib = () => {
+    if (!heightConfirmed) return;
+    testLog.annotate({
+      details: {
+        side: workProfileSide,
+        sideChosenByHand,
+        anchorsEdited: anchorEditMode,
+        correctionTaps: correctionTapsRef.current,
+        heightMm: toolHeightMm,
+        shrinkagePercent,
+        segmenter,
+      },
+    });
+    testLog.finish("rib-erstellt");
+    if (anchorEditMode) applyAnchorEditing();
+    else confirmAutomaticAnchors();
+    setCorrectionMode(false);
+    setEasyStep("fertig");
+  };
+
+  const review = imageUrl && profileImageSize && photoEdge.length > 1 && !segmenting ? <>
+    <button className={edgeStyles.open} onClick={() => setReviewOpen(true)}>
+      {mode === "pro" ? "Linie verfeinern" : "Arbeitskante prüfen"}
+    </button>
+    {reviewOpen && <EdgeReview key={imageUrl + workProfileSide} url={imageUrl}
+      width={profileImageSize.width} height={profileImageSize.height} raw={workProfile} edge={photoEdge}
+      editable={mode === "pro"} canUndo={strokes.length > 0}
+      pins={pins} onPins={pins => changeEdits({ pins })}
+      onApply={stroke => changeEdits({ strokes: [...strokes, stroke] })}
+      onUndo={() => changeEdits({ strokes: strokes.slice(0, -1) })} onReset={() => changeEdits(NO_EDITS)}
+      onClose={() => setReviewOpen(false)} />}
+  </> : null;
+
+  if (mode === "easy") {
+    const contourReady = workProfile.length > 1;
+    return (
+      <EasyFlow
+        review={review}
+        step={easyStep}
+        onBack={() => {
+          if (easyStep === "kontur") testLog.finish("neues-foto");
+          setEasyStep(easyStep === "fertig" ? "kontur" : "foto");
+        }}
+        onOpenPro={() => switchMode("pro")}
+        testLog={testLog}
+        photo={{
+          dragActive,
+          segmenterState,
+          status,
+          tipsOpen,
+          onDragLeave: handleDragLeave,
+          onDragOver: handleDragOver,
+          onDrop: (event) => {
+            void handleDrop(event);
+          },
+          onFileChange: (event) => {
+            void handleFile(event);
+          },
+          onCapturedFile: (file) => {
+            void handleImageUpload(file);
+          },
+          onTipsOpenChange: setTipsOpen,
+          onCaptureStart: testLog.start,
+          onPhotoArrived: (file, captureMode, guided) => {
+            void testLog.attachPhoto(file, captureMode, guided);
+          },
+        }}
+        contour={{
+          canvasRef,
+          contourReady,
+          heightConfirmed,
+          canUndo: Boolean(anchorUndo),
+          onHeightConfirmedChange: setHeightConfirmed,
+          onUndo: () => {
+            if (!anchorUndo) return;
+            setManualAnchorOverrides(anchorUndo.manual);
+            setDraftAnchorOverrides(anchorUndo.draft);
+            setAnchorsConfirmed(anchorUndo.confirmed);
+            setAnchorEditMode(anchorUndo.editing);
+            setDraggingAnchor(null);
+            setLensPoint(null);
+            setAnchorUndo(null);
+          },
+          onResetAnchors: () => {
+            setAnchorUndo(anchorSnapshot());
+            resetCurrentAnchors();
+            setAnchorEditMode(false);
+          },
+          correctionMode,
+          dragging: Boolean(draggingAnchor),
+          heightMm: toolHeightMm,
+          segmenting,
+          shrinkagePercent,
+          status,
+          statusIsError: !segmenting && !contourReady && Boolean(promptPoint) && feedbackTone === "error",
+          workProfileSide,
+          onCanvasClick: handleEasyCanvasClick,
+          onCanvasPointerDown: (event) => {
+            anchorDragStartRef.current = anchorSnapshot();
+            handleCanvasPointerDown(event);
+          },
+          onCanvasPointerMove: handleCanvasPointerMove,
+          onCanvasPointerUp: (event) => {
+            const before = anchorDragStartRef.current;
+            if (before && (before.draft !== draftAnchorOverrides || before.manual !== manualAnchorOverrides)) {
+              setAnchorUndo(before);
+            }
+            finishAnchorDrag(event);
+            anchorDragStartRef.current = null;
+          },
+          onCorrectionModeChange: setCorrectionMode,
+          onCreateRib: createEasyRib,
+          onHeightChange: (value) => {
+            if (value !== toolHeightMm) setHeightConfirmed(false);
+            setToolHeightMm(value);
+          },
+          onShrinkageChange: setShrinkagePercent,
+          onToggleSide: toggleEasySide,
+          onNewPhoto: () => {
+            testLog.finish("neues-foto");
+            setEasyStep("foto");
+          },
+          photoCheck: segmenting ? null : photoCheck,
+          onRetryLoad: () => {
+            resetInteractiveSegmenter();
+            setSegmenterState("loading");
+            setSegmenterLoadAttempt((attempt) => attempt + 1);
+          },
+          segmenterState,
+          segmenterNote:
+            segmenter === DEFAULT_SEGMENTER
+              ? null
+              : `Erkennung: ${SEGMENTER_OPTIONS.find((option) => option.id === segmenter)?.label ?? segmenter} – im Pro-Modus umstellbar.`,
+        }}
+        done={{
+          comparison: {
+            image: sourceRaster,
+            imageSize: profileImageSize,
+            contour: displayContour,
+            profile: workProfile,
+            segment: photoEdge,
+          },
+          bevelStrength,
+          blockedReason: toolOutline.length > 1 ? geometryValidation.errors[0]?.message ?? null : null,
+          canDownload,
+          ribHeightMm,
+          shrinkagePercent,
+          targetHeightMm: toolHeightMm,
+          thicknessMm,
+          toolHoles,
+          toolOutline,
+          workProfileSide,
+          downloadStatus: status,
+          onDownload: () => {
+            const downloaded = handleDownload();
+            if (downloaded) testLog.annotate({ stlExported: true });
+            return downloaded;
+          },
+          onNewPhoto: () => setEasyStep("foto"),
+          onOpenPro: () => switchMode("pro"),
+        }}
+      />
+    );
+  }
+
   const statusMessage = segmenting ? "Bild wird analysiert..." : status;
 
   return (
@@ -437,7 +792,14 @@ export default function Home() {
           data-state={segmenting ? "loading" : feedbackTone}
         />
         <p className={styles.statusText}>{statusMessage}</p>
+        <button type="button" className={styles.modeSwitch} onClick={() => switchMode("easy")} data-testid="easy-mode-button">
+          Einfacher Modus
+        </button>
       </div>
+
+      <button type="button" className={styles.mobileModeSwitch} onClick={() => switchMode("easy")}>
+        Einfach
+      </button>
 
       <button
         type="button"
@@ -462,7 +824,7 @@ export default function Home() {
       )}
 
       <div className={styles.workArea}>
-        <PhotoPanel {...photoPanelProps} />
+        <PhotoPanel {...photoPanelProps}>{review}</PhotoPanel>
 
         <ProfilePanel
           anchorEditMode={anchorEditMode}
@@ -472,9 +834,7 @@ export default function Home() {
           outlinePath={outlinePath}
           outlineViewBox={outlineViewBox}
           profilePreviewPath={profilePreviewPath}
-          resolvedToolWidthMm={resolvedToolWidthMm}
           toolAnchors={toolAnchors}
-          toolHeightMm={toolHeightMm}
           toolHoles={toolHoles}
           toolOutline={toolOutline}
           toolProfile={toolProfile}

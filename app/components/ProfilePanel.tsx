@@ -2,6 +2,8 @@
 
 import styles from "../page.module.css";
 import { pageText } from "../page-copy";
+import { getProfileBounds } from "../profile-geometry";
+import { formatMm } from "../shrinkage";
 import type { ProfileAnchors, ToolHole, Point } from "../../lib/contour";
 
 type OutlineBounds = {
@@ -19,9 +21,7 @@ type ProfilePanelProps = {
   outlinePath: string;
   outlineViewBox: string;
   profilePreviewPath: string;
-  resolvedToolWidthMm: number;
   toolAnchors: ProfileAnchors | null;
-  toolHeightMm: number;
   toolHoles: ToolHole[];
   toolOutline: Point[];
   toolProfile: Point[];
@@ -35,13 +35,12 @@ export function ProfilePanel({
   outlinePath,
   outlineViewBox,
   profilePreviewPath,
-  resolvedToolWidthMm,
   toolAnchors,
-  toolHeightMm,
   toolHoles,
   toolOutline,
   toolProfile,
 }: ProfilePanelProps) {
+  const bounds = getProfileBounds(toolOutline);
   return (
     <section className={styles.panel} data-mobile-tab="profil" data-mobile-active={mobileActive || undefined}>
       <span className={styles.panelLabel}>
@@ -52,13 +51,13 @@ export function ProfilePanel({
         Rib-Profil
       </span>
       <div className={styles.previewWrap}>
-        {toolOutline.length > 1 && outlineBounds ? (() => {
+        {bounds && outlineBounds ? (() => {
           const rx = outlineBounds.minX - 6.5;
-          const ry1 = outlineBounds.minY;
-          const ry2 = outlineBounds.minY + outlineBounds.height;
+          const ry1 = bounds.minY;
+          const ry2 = bounds.maxY;
           const rym = (ry1 + ry2) / 2;
-          const bx1 = outlineBounds.minX;
-          const bx2 = outlineBounds.minX + outlineBounds.width;
+          const bx1 = bounds.minX;
+          const bx2 = bounds.maxX;
           const bxm = (bx1 + bx2) / 2;
           const by = outlineBounds.minY + outlineBounds.height + 7;
           const fs = Math.max(3.5, outlineBounds.height * 0.04);
@@ -94,7 +93,7 @@ export function ProfilePanel({
                 textAnchor="middle"
                 dominantBaseline="middle"
                 transform={`rotate(-90,${rx - fs * 0.6},${rym})`}
-              >{toolHeightMm} mm</text>
+              >{formatMm(ry2 - ry1)}</text>
 
               <line x1={bx1} y1={by} x2={bx2} y2={by} stroke={col} strokeWidth={sw} vectorEffect="non-scaling-stroke" />
               <line x1={bx1} y1={by - cap} x2={bx1} y2={by + cap} stroke={col} strokeWidth={sw} vectorEffect="non-scaling-stroke" />
@@ -106,7 +105,7 @@ export function ProfilePanel({
                 fill="rgba(122,142,110,0.8)"
                 textAnchor="middle"
                 dominantBaseline="hanging"
-              >{resolvedToolWidthMm.toFixed(0)} mm</text>
+              >{formatMm(bx2 - bx1)}</text>
             </svg>
           );
         })() : (

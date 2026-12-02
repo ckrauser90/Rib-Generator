@@ -1,3 +1,5 @@
+import type { EdgeStroke } from "../lib/edge-edit";
+import { profileRotation } from "./profile-geometry";
 import type { Point, WorkProfileSide } from "../lib/contour";
 import type { AnchorHandle, ManualAnchorOverride } from "./anchor-utils";
 import {
@@ -12,6 +14,7 @@ import {
 } from "./tool-geometry";
 
 type BuildPreparedToolGeometryStateOptions = {
+  strokes?: EdgeStroke[];
   anchorEditMode: boolean;
   currentAnchorOverride: ManualAnchorOverride | null;
   currentAnchorsConfirmed: boolean;
@@ -23,12 +26,14 @@ type BuildPreparedToolGeometryStateOptions = {
   printFriendliness: number;
   profile: Point[];
   referenceBounds?: { minY: number; maxY: number } | null;
+  shapeBoost?: number;
   toolHeightMm: number;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
 };
 
 export const buildPreparedToolGeometryState = ({
+  strokes = [],
   anchorEditMode,
   currentAnchorOverride,
   currentAnchorsConfirmed,
@@ -40,6 +45,7 @@ export const buildPreparedToolGeometryState = ({
   printFriendliness,
   profile,
   referenceBounds,
+  shapeBoost = 1,
   toolHeightMm,
   toolWidthMm,
   workProfileSide,
@@ -74,11 +80,13 @@ export const buildPreparedToolGeometryState = ({
   }
 
   return buildToolGeometryState({
+    photoTransform: { ...profileRotation(profile, horizontalCorrectionDeg), strokes },
     activeAnchors,
     imageHeight: imageSize.height,
     imageWidth: imageSize.width,
     printFriendliness,
     referenceBounds: correctedReferenceBounds,
+    shapeBoost,
     showAnchors: anchorEditMode || !currentAnchorsConfirmed,
     toolHeightMm,
     toolWidthMm,

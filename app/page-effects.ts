@@ -1,5 +1,7 @@
 "use client";
 
+import type { EdgeStroke } from "../lib/edge-edit";
+
 import { type RefObject, useEffect } from "react";
 import type { Point } from "../lib/contour";
 import { loadInteractiveSegmenter } from "../lib/interactive-segmenter";
@@ -14,8 +16,8 @@ import { runSegmentationWorkflow } from "./segmentation-workflow";
 import { buildPreparedToolGeometryState } from "./tool-geometry-workflow";
 import type { ToolGeometryState } from "./tool-geometry";
 import type { WorkProfileSide } from "../lib/contour";
+import type { SegmenterKind } from "./segmenter-choice";
 
-const DEFAULT_MASK_THRESHOLD = 0.18;
 const DEFAULT_MASK_SMOOTH_PASSES = 1;
 const DEFAULT_CROP_BOTTOM_RATIO = 0.04;
 
@@ -29,6 +31,12 @@ type UsePreviewCanvasEffectOptions = {
   mobileTab: MobileTab;
   promptPoint: Point | null;
   sourceRaster: RasterSource | null;
+  /** Einfacher Ablauf: Bild einpassen, Abschnitt hervorheben, Klickpunkt ausblenden. */
+  activeSegment?: Point[];
+  fitToParent?: boolean;
+  showPromptPoint?: boolean;
+  /** Ändert sich, wenn ein anderer Canvas sichtbar wird (Modus, Schritt). */
+  redrawKey?: string;
 };
 
 type UseSegmentationEffectOptions = {
@@ -41,6 +49,7 @@ type UseSegmentationEffectOptions = {
   printFriendliness: number;
   promptPoint: Point | null;
   resetDetectedGeometry: () => void;
+  segmenter: SegmenterKind;
   segmenterState: "loading" | "ready" | "error";
   setSegmenting: (nextValue: boolean) => void;
   setStatus: (nextStatus: string) => void;
@@ -51,6 +60,7 @@ type UseSegmentationEffectOptions = {
 };
 
 type UseToolGeometryEffectOptions = {
+  strokes: EdgeStroke[];
   anchorEditMode: boolean;
   applyToolGeometryState: (nextState: ToolGeometryState) => void;
   currentAnchorOverride: ManualAnchorOverride | null;
@@ -63,15 +73,19 @@ type UseToolGeometryEffectOptions = {
   printFriendliness: number;
   profileImageSize: { width: number; height: number } | null;
   referenceBounds: { minY: number; maxY: number } | null;
+  shapeBoost: number;
   toolHeightMm: number;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
 };
 
 export const useSegmenterLifecycle = ({
+  attempt = 0,
   setSegmenterState,
   setStatus,
 }: {
+  /** Erhöhen lädt MediaPipe neu („Erneut versuchen“ im einfachen Ablauf). */
+  attempt?: number;
   setSegmenterState: (nextState: "loading" | "ready" | "error") => void;
   setStatus: (nextStatus: string) => void;
 }) => {
@@ -84,16 +98,18 @@ export const useSegmenterLifecycle = ({
         setSegmenterState("ready");
         setStatus(pageText.readyStatus);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (cancelled) return;
         setSegmenterState("error");
-        setStatus(pageText.segmenterLoadError);
+        // Der Grund gehört in die Meldung: Ohne ihn ist ein Fehler am Handy nicht zu finden.
+        const reason = error instanceof Error ? error.message : String(error);
+        setStatus(`${pageText.segmenterLoadError} (${reason})`);
       });
 
     return () => {
       cancelled = true;
     };
-  }, [setSegmenterState, setStatus]);
+  }, [attempt, setSegmenterState, setStatus]);
 };
 
 export const useImageUrlCleanup = (imageUrl: string | null) => {
@@ -117,23 +133,33 @@ export const usePreviewCanvasEffect = ({
   mobileTab,
   promptPoint,
   sourceRaster,
+  activeSegment,
+  fitToParent = false,
+  showPromptPoint = true,
+  redrawKey,
 }: UsePreviewCanvasEffectOptions) => {
   useEffect(() => {
     if (!sourceRaster || !canvasRef.current) return;
 
     drawPreview(canvasRef.current, {
       activeHandle: draggingAnchor,
+      activeSegment,
       anchors: imageAnchors,
       contour: displayContour,
+      fitToParent,
       image: sourceRaster,
       lensPoint,
       promptPoint,
       pulseAnchors: !draggingAnchor,
-      showPromptPoint: true,
+      showPromptPoint,
       workProfile: displayWorkProfile,
     });
   }, [
+    activeSegment,
     canvasRef,
+    fitToParent,
+    redrawKey,
+    showPromptPoint,
     displayContour,
     displayWorkProfile,
     draggingAnchor,
@@ -155,6 +181,7 @@ export const useSegmentationEffect = ({
   printFriendliness,
   promptPoint,
   resetDetectedGeometry,
+  segmenter,
   segmenterState,
   setSegmenting,
   setStatus,
@@ -176,6 +203,7 @@ export const useSegmentationEffect = ({
     const runSegmentation = async () => {
       try {
         setSegmenting(true);
+        if (segmenter === "birefnet") setStatus(pageText.birefnetRunning);
         const result = await runSegmentationWorkflow({
           anchorEditMode,
           anchorsConfirmedForSide,
@@ -184,9 +212,9 @@ export const useSegmentationEffect = ({
           curveSmoothing,
           displayedAnchorOverride,
           maskSmoothPasses: DEFAULT_MASK_SMOOTH_PASSES,
-          maskThreshold: DEFAULT_MASK_THRESHOLD,
           printFriendliness,
           promptPoint,
+          segmenter,
           sourceRaster,
           toolHeightMm,
           toolWidthMm,
@@ -217,10 +245,11 @@ export const useSegmentationEffect = ({
     return () => {
       cancelled = true;
     };
-  }, [promptPoint, segmenterState, sourceRaster]);
+  }, [promptPoint, segmenter, segmenterState, sourceRaster]);
 };
 
 export const useToolGeometryEffect = ({
+  strokes,
   anchorEditMode,
   applyToolGeometryState,
   currentAnchorOverride,
@@ -233,6 +262,7 @@ export const useToolGeometryEffect = ({
   printFriendliness,
   profileImageSize,
   referenceBounds,
+  shapeBoost,
   toolHeightMm,
   toolWidthMm,
   workProfileSide,
@@ -240,6 +270,7 @@ export const useToolGeometryEffect = ({
   useEffect(() => {
     applyToolGeometryState(
       buildPreparedToolGeometryState({
+        strokes,
         anchorEditMode,
         currentAnchorOverride,
         currentAnchorsConfirmed,
@@ -251,12 +282,14 @@ export const useToolGeometryEffect = ({
         printFriendliness,
         profile: geometryWorkProfile,
         referenceBounds,
+        shapeBoost,
         toolHeightMm,
         toolWidthMm,
         workProfileSide,
       }),
     );
   }, [
+    strokes,
     anchorEditMode,
     applyToolGeometryState,
     currentAnchorOverride,
@@ -269,6 +302,7 @@ export const useToolGeometryEffect = ({
     printFriendliness,
     profileImageSize,
     referenceBounds,
+    shapeBoost,
     toolHeightMm,
     toolWidthMm,
     workProfileSide,

@@ -18,6 +18,10 @@ type DrawPreviewOptions = {
   pulseAnchors: boolean;
   showPromptPoint: boolean;
   workProfile: Point[];
+  /** Abschnitt zwischen Start und Ende, kräftig hervorgehoben (einfacher Ablauf). */
+  activeSegment?: Point[];
+  /** Bild in Breite und Höhe des Elternelements einpassen statt nur in die Breite. */
+  fitToParent?: boolean;
 };
 
 export const loadImageFromUrl = (url: string) =>
@@ -108,7 +112,8 @@ const drawMagnifier = (
 
   const lensCenterX = Math.min(
     canvasWidth - radius - margin,
-    Math.max(radius + margin, focusCanvasX + 78),
+    // Zur Bildmitte hin versetzt: Dort liegt das Gefäß, nicht die Bedienknöpfe am Rand.
+    Math.max(radius + margin, focusCanvasX + (focusCanvasX > canvasWidth / 2 ? -78 : 78)),
   );
   const lensCenterY = Math.min(
     canvasHeight - radius - margin,
@@ -201,27 +206,44 @@ export const drawPreview = (
     pulseAnchors,
     showPromptPoint,
     workProfile,
+    activeSegment,
+    fitToParent = false,
   }: DrawPreviewOptions,
 ) => {
   const { width: imageWidth, height: imageHeight } = getRasterSize(image);
   const ratio = imageWidth / imageHeight;
   const parentWidth = canvas.parentElement?.clientWidth ?? canvas.clientWidth;
+  const parentHeight = canvas.parentElement?.clientHeight ?? 0;
 
   if (parentWidth < 2) return;
 
-  const width = Math.max(1, parentWidth);
-  const height = Math.max(220, Math.round(width / ratio));
-  canvas.width = width;
-  canvas.height = height;
+  // Eingepasst: das ganze Bild sichtbar, Maßstab aus der knapperen Richtung.
+  const fitScale = fitToParent && parentHeight > 1
+    ? Math.min(parentWidth / imageWidth, parentHeight / imageHeight)
+    : 0;
+  const width = fitScale > 0 ? Math.max(1, Math.round(imageWidth * fitScale)) : Math.max(1, parentWidth);
+  const height = fitScale > 0 ? Math.max(1, Math.round(imageHeight * fitScale)) : Math.max(220, Math.round(width / ratio));
+  // Eingepasst (einfacher Ablauf) in voller Pixeldichte zeichnen, sonst wirkt das Foto
+  // am Telefon unscharf. Gezeichnet wird weiter in CSS-Pixeln; die Umrechnung von
+  // Fingerpositionen (anchor-utils.ts) arbeitet mit Verhältnissen und bleibt gleich.
+  const pixelRatio = fitScale > 0 ? Math.min(3, Math.max(1, window.devicePixelRatio || 1)) : 1;
+  canvas.width = Math.round(width * pixelRatio);
+  canvas.height = Math.round(height * pixelRatio);
+  if (fitScale > 0) {
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+  }
 
   const context = canvas.getContext("2d");
   if (!context) return;
+  context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
 
   context.clearRect(0, 0, width, height);
   context.drawImage(image, 0, 0, width, height);
 
   if (contour.length > 1) {
     context.fillStyle = "rgba(122, 142, 110, 0.12)";
+    context.setLineDash(fitToParent ? [5, 5] : []);
     context.strokeStyle = "#7A8E6E";
     context.lineWidth = 2.4;
     context.beginPath();
@@ -234,10 +256,12 @@ export const drawPreview = (
     context.closePath();
     context.fill();
     context.stroke();
+    context.setLineDash([]);
   }
 
   if (workProfile.length > 1) {
     context.beginPath();
+    context.setLineDash(fitToParent ? [6, 5] : []);
     context.strokeStyle = "#F8F6F1";
     context.lineWidth = 2.2;
     workProfile.forEach((point, index) => {
@@ -246,6 +270,29 @@ export const drawPreview = (
       if (index === 0) context.moveTo(x, y);
       else context.lineTo(x, y);
     });
+    context.stroke();
+    context.setLineDash([]);
+  }
+
+  if (activeSegment && activeSegment.length > 1) {
+    const traceSegment = () => {
+      context.beginPath();
+      activeSegment.forEach((point, index) => {
+        const x = (point.x / imageWidth) * width;
+        const y = (point.y / imageHeight) * height;
+        if (index === 0) context.moveTo(x, y);
+        else context.lineTo(x, y);
+      });
+    };
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = "rgba(250, 248, 245, 0.85)";
+    context.lineWidth = 9;
+    traceSegment();
+    context.stroke();
+    context.strokeStyle = "#5C6E52";
+    context.lineWidth = 5;
+    traceSegment();
     context.stroke();
   }
 

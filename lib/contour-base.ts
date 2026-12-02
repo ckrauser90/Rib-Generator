@@ -42,6 +42,7 @@ export type DetectionOptions = {
 };
 
 export type ToolOutlineResult = {
+  photoEdge?: Point[];
   outline: Point[];
   profile: Point[];
   workEdge: Point[];

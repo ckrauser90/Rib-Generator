@@ -1,10 +1,11 @@
+import { inspectBinaryStl, readStl } from "./stl-inspection";
 import path from "path";
 import { expect, test, type Page } from "@playwright/test";
 
 const fixturePath = path.join(__dirname, "fixtures", "sample-cup.svg");
 
 async function setupAndDownload(page: Page) {
-  await page.goto("/?e2eMockSegmenter=1");
+  await page.goto("/?e2eMockSegmenter=1&modus=pro");
   await page.locator('[data-testid="upload-input"]').setInputFiles(fixturePath);
   await expect(page.locator("main")).toContainText(/geladen/i);
   await page.getByTestId("marker-set-button").dispatchEvent("click");
@@ -25,32 +26,18 @@ async function setupAndDownload(page: Page) {
 
 test("exported STL has correct filename", async ({ page }) => {
   const download = await setupAndDownload(page);
-  expect(download.suggestedFilename()).toBe("rib-tool.stl");
+  expect(download.suggestedFilename()).toMatch(/^Rib_[\d.]+x[\d.]+x[\d.]+mm\.stl$/);
 });
 
-test("exported STL is non-empty and contains valid triangle data", async ({ page }) => {
-  const download = await setupAndDownload(page);
-  const stream = await download.createReadStream();
-
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  }
-  const content = Buffer.concat(chunks).toString("utf-8");
-
-  // Must contain triangle facets
-  expect(content).toContain("facet normal");
-  expect(content).toContain("outer loop");
-  expect(content).toContain("endloop");
-  expect(content).toContain("endfacet");
-
-  // Count facets — must have a reasonable number for a rib tool
-  const facetCount = (content.match(/endfacet/g) ?? []).length;
-  expect(facetCount).toBeGreaterThan(10);
+test("exported STL contains a valid binary mesh on the print bed", async ({ page }) => {
+  const mesh = inspectBinaryStl(await readStl(await setupAndDownload(page)));
+  expect(mesh.dimensions[0]).toBeGreaterThan(30);
+  expect(mesh.dimensions[1]).toBeGreaterThan(1);
+  expect(mesh.dimensions[2]).toBeGreaterThan(30);
 });
 
-test("exported STL changes size when width is changed", async ({ page }) => {
-  await page.goto("/?e2eMockSegmenter=1");
+test("exported STL changes mesh width while preserving height and thickness", async ({ page }) => {
+  await page.goto("/?e2eMockSegmenter=1&modus=pro");
   await page.locator('[data-testid="upload-input"]').setInputFiles(fixturePath);
   await expect(page.locator("main")).toContainText(/geladen/i);
   await page.getByTestId("marker-set-button").dispatchEvent("click");
@@ -67,10 +54,7 @@ test("exported STL changes size when width is changed", async ({ page }) => {
     page.waitForEvent("download"),
     page.getByTestId("download-button").click(),
   ]);
-  const stream1 = await download1.createReadStream();
-  const chunks1: Buffer[] = [];
-  for await (const chunk of stream1) chunks1.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  const size1 = Buffer.concat(chunks1).byteLength;
+  const first = inspectBinaryStl(await readStl(download1));
 
   // Change width and download again
   await page.getByTestId("width-input").fill("35");
@@ -80,10 +64,9 @@ test("exported STL changes size when width is changed", async ({ page }) => {
     page.waitForEvent("download"),
     page.getByTestId("download-button").click(),
   ]);
-  const stream2 = await download2.createReadStream();
-  const chunks2: Buffer[] = [];
-  for await (const chunk of stream2) chunks2.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  const size2 = Buffer.concat(chunks2).byteLength;
+  const second = inspectBinaryStl(await readStl(download2));
 
-  expect(size1).not.toBe(size2);
+  expect(second.dimensions[0]).toBeLessThan(first.dimensions[0]);
+  expect(second.dimensions[1]).toBeCloseTo(first.dimensions[1], 4);
+  expect(second.dimensions[2]).toBeCloseTo(first.dimensions[2], 4);
 });

@@ -1,6 +1,7 @@
 "use client";
 
 import type {
+  ReactNode,
   ChangeEvent,
   DragEventHandler,
   MouseEventHandler,
@@ -13,6 +14,7 @@ import { pageText } from "../page-copy";
 import type { ProfileAnchors, WorkProfileSide } from "../../lib/contour";
 
 export type PhotoPanelProps = {
+  children?: ReactNode;
   anchorEditMode: boolean;
   canEditAnchors: boolean;
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -45,6 +47,7 @@ export type PhotoPanelProps = {
 };
 
 export function PhotoPanel({
+  children,
   anchorEditMode,
   canEditAnchors,
   canvasRef,
@@ -154,6 +157,7 @@ export function PhotoPanel({
               type="button"
               className={`${styles.sideBtn} ${styles.sideBtnLeft} ${workProfileSide === "left" ? styles.sideBtnActive : ""}`}
               onClick={() => onSelectSide("left")}
+              aria-pressed={workProfileSide === "left"}
               data-testid="side-left-button"
               title="Linke Gefäßseite als Profil verwenden"
             >
@@ -166,6 +170,7 @@ export function PhotoPanel({
               type="button"
               className={`${styles.sideBtn} ${styles.sideBtnRight} ${workProfileSide === "right" ? styles.sideBtnActive : ""}`}
               onClick={() => onSelectSide("right")}
+              aria-pressed={workProfileSide === "right"}
               data-testid="side-right-button"
               title="Rechte Gefäßseite als Profil verwenden"
             >
@@ -223,6 +228,7 @@ export function PhotoPanel({
             </svg>
             Start/Ende justieren
           </button>
+          {children}
           {hasManualAnchorOverride && (
             <button type="button" className={styles.anchorTriggerReset} onClick={onResetCurrentAnchors} data-testid="anchor-auto-button">
               {pageText.anchorResetLabel}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef } from "react";
+import { stlFileName } from "./stl-file-name";
 import type {
   ChangeEvent,
   Dispatch,
@@ -11,7 +12,7 @@ import type {
   SetStateAction,
 } from "react";
 import {
-  createExtrudedStl,
+
   type Point,
   type ProfileAnchors,
   type ToolGeometryValidation,
@@ -43,7 +44,7 @@ import {
   copyDiagnosticsSnapshot,
   downloadDiagnosticsSnapshot,
 } from "./diagnostics-workflow";
-import { prepareStlExport } from "./export-workflow";
+import { exportRibOutline } from "../lib/rib-tool-geometry";
 import {
   findFirstImageFile,
   prepareImageUpload,
@@ -87,7 +88,6 @@ type UsePageHandlersOptions = {
   markerConfirmed: boolean;
   markerPlacementMode: boolean;
   printFriendliness: number;
-  profileImageSize: { width: number; height: number } | null;
   promptPoint: Point | null;
   referenceBounds: { minY: number; maxY: number } | null;
   resetAnchorWorkflow: () => void;
@@ -145,7 +145,6 @@ export const usePageHandlers = ({
   markerConfirmed,
   markerPlacementMode,
   printFriendliness,
-  profileImageSize,
   promptPoint,
   referenceBounds,
   resetAnchorWorkflow,
@@ -218,6 +217,18 @@ export const usePageHandlers = ({
       mapGestureToImagePoint(event, canvasRef.current, sourceRaster),
     );
     setStatus(pageText.segmentationInProgress);
+  };
+
+  // Einfacher Ablauf: „Falsch erkannt? Tippe ins Gefäß“ setzt den Klickpunkt neu,
+  // auch wenn Start/Ende gerade gezogen wurden (dann gilt die alte Kontur nicht mehr).
+  const retargetPrompt = (event: MouseEvent<HTMLCanvasElement>) => {
+    if (!canvasRef.current || !sourceRaster || segmenterState !== "ready") return false;
+    resetAnchorWorkflow();
+    setMarkerConfirmed(true);
+    clearToolGeometry(toolWidthMm);
+    setPromptPoint(mapGestureToImagePoint(event, canvasRef.current, sourceRaster));
+    setStatus(pageText.segmentationInProgress);
+    return true;
   };
 
   const activateMarkerPlacement = () => {
@@ -409,43 +420,29 @@ export const usePageHandlers = ({
   };
 
   const handleDownload = () => {
-    const preparedExport = prepareStlExport({
-      currentAnchorOverride,
-      currentAnchorsConfirmed,
-      downloadNeedsContourMessage: pageText.downloadNeedsContour,
-      geometryNotExportableMessage: pageText.geometryNotExportable,
-      geometryValidation,
-      geometryWorkProfile,
-      horizontalCorrectionDeg,
-      profileImageSize,
-      referenceBounds,
-      sourceRasterPresent: Boolean(sourceRaster),
-    });
-
-    if (preparedExport.kind === "blocked") {
-      setStatus(preparedExport.status);
-      return;
+    if (!sourceRaster || !currentAnchorsConfirmed || anchorEditMode || toolOutline.length < 3) {
+      setStatus(pageText.downloadNeedsContour);
+      return false;
+    }
+    if (!geometryValidation.valid) {
+      setStatus(geometryValidation.errors[0]?.message ?? pageText.geometryNotExportable);
+      return false;
     }
 
-    const stl = createExtrudedStl(
-      preparedExport.correctedProfile,
-      preparedExport.imageWidth,
-      preparedExport.imageHeight,
-      toolWidthMm,
-      toolHeightMm,
-      thicknessMm,
-      workProfileSide,
-      preparedExport.correctedReferenceBounds,
-      printFriendliness,
-      preparedExport.exportAnchors,
-      bevelStrength,
-    );
-
+    let stl;
+    try {
+      stl = exportRibOutline(toolOutline, toolHoles, thicknessMm, bevelStrength);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : pageText.geometryNotExportable);
+      return false;
+    }
+    const { buffer, dimensions } = stl;
     triggerBrowserDownload({
-      blob: new Blob([stl], { type: "model/stl" }),
-      fileName: "rib-tool.stl",
+      blob: new Blob([buffer], { type: "model/stl" }),
+      fileName: stlFileName(dimensions.height, dimensions.width, dimensions.thickness),
     });
     setStatus(pageText.stlExported);
+    return true;
   };
 
   const createDiagnosticsSnapshot = () =>
@@ -519,6 +516,7 @@ export const usePageHandlers = ({
     handleImageUpload,
     resetCurrentAnchors,
     resetSelection,
+    retargetPrompt,
     selectSide,
   };
 };
