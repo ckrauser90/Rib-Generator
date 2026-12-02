@@ -22,10 +22,10 @@ test("findFirstImageFile returns the first image file and skips non-image files"
   expect(findFirstImageFile([new File(["hello"], "notes.txt", { type: "text/plain" })])).toBeNull();
 });
 
-test("prepareImageUpload resets the segmenter and revokes only prior blob urls", async () => {
+test("prepareImageUpload keeps the decoded photo URL alive", async () => {
   const revoked: string[] = [];
   const statuses: Array<{ fileName: string; extreme: boolean }> = [];
-  let resetCount = 0;
+  const unexpectedConversion = async (): Promise<Blob> => { throw new Error("unexpected conversion"); };
 
   const upload = await prepareImageUpload({
     createObjectUrl: () => "blob:new-image",
@@ -41,10 +41,7 @@ test("prepareImageUpload resets the segmenter and revokes only prior blob urls",
       height: 900,
     }),
     maxAspectRatio: 3.2,
-    previousImageUrl: "blob:old-image",
-    resetSegmenter: () => {
-      resetCount += 1;
-    },
+    convertHeic: unexpectedConversion,
     revokeObjectUrl: (url) => {
       revoked.push(url);
     },
@@ -60,12 +57,11 @@ test("prepareImageUpload resets the segmenter and revokes only prior blob urls",
     status: "normal",
     url: "blob:new-image",
   });
-  expect(resetCount).toBe(1);
-  expect(revoked).toEqual(["blob:old-image"]);
+  expect(revoked).toEqual([]);
   expect(statuses).toEqual([{ fileName: "cup.png", extreme: false }]);
 });
 
-test("prepareImageUpload marks extreme aspect uploads and leaves non-blob urls untouched", async () => {
+test("prepareImageUpload marks extreme aspect uploads", async () => {
   const revoked: string[] = [];
 
   const upload = await prepareImageUpload({
@@ -79,8 +75,7 @@ test("prepareImageUpload marks extreme aspect uploads and leaves non-blob urls u
       height: 500,
     }),
     maxAspectRatio: 3.2,
-    previousImageUrl: "https://example.com/previous.png",
-    resetSegmenter: () => undefined,
+    convertHeic: async () => { throw new Error("unexpected conversion"); },
     revokeObjectUrl: (url) => {
       revoked.push(url);
     },

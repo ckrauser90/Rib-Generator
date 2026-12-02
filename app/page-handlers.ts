@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 import { stlFileName } from "./stl-file-name";
 import type {
   ChangeEvent,
@@ -18,7 +18,6 @@ import {
   type ToolGeometryValidation,
   type WorkProfileSide,
 } from "../lib/contour";
-import { resetInteractiveSegmenter } from "../lib/interactive-segmenter";
 import { getRasterSize, type RasterSource } from "../lib/perspective";
 import {
   anchorsToOverride,
@@ -83,7 +82,6 @@ type UsePageHandlersOptions = {
   geometryWorkProfile: Point[];
   horizontalCorrectionDeg: number;
   imageAnchors: ProfileAnchors | null;
-  imageUrl: string | null;
   manualAnchorOverrides: AnchorOverrideState;
   markerConfirmed: boolean;
   markerPlacementMode: boolean;
@@ -104,7 +102,7 @@ type UsePageHandlersOptions = {
   setManualAnchorOverrides: Dispatch<SetStateAction<AnchorOverrideState>>;
   setMarkerConfirmed: Dispatch<SetStateAction<boolean>>;
   setMarkerPlacementMode: Dispatch<SetStateAction<boolean>>;
-  setPromptPoint: Dispatch<SetStateAction<Point | null>>;
+  setPromptPoint: (point: Point | null) => void;
   setStatus: Dispatch<SetStateAction<string>>;
   setWorkProfileSide: Dispatch<SetStateAction<WorkProfileSide>>;
   sourceRaster: RasterSource | null;
@@ -140,7 +138,6 @@ export const usePageHandlers = ({
   geometryWorkProfile,
   horizontalCorrectionDeg,
   imageAnchors,
-  imageUrl,
   manualAnchorOverrides,
   markerConfirmed,
   markerPlacementMode,
@@ -182,26 +179,55 @@ export const usePageHandlers = ({
   const lastDragEndTimeRef = useRef(0);
   const dragMovedRef = useRef(false);
 
-  const handleImageUpload = async (file: File) => {
-    const preparedUpload = await prepareImageUpload({
-      createObjectUrl: (nextFile) => URL.createObjectURL(nextFile),
-      file,
-      getLoadedImageStatus,
-      loadImageFromUrl,
-      maxAspectRatio: 3.2,
-      previousImageUrl: imageUrl,
-      resetSegmenter: resetInteractiveSegmenter,
-      revokeObjectUrl: (previousUrl) => URL.revokeObjectURL(previousUrl),
-    });
-
-    applyUploadedImageState(preparedUpload);
-  };
+  const uploadSequence = useRef(0);
+  const [uploadMessage, setUploadMessage] = useState("");
+  const handleImageUpload = useCallback(async (file: File) => {
+    const sequence = ++uploadSequence.current;
+    setUploadMessage("Foto wird geöffnet …");
+    try {
+      const prepared = await prepareImageUpload({
+        createObjectUrl: (blob) => URL.createObjectURL(blob),
+        file,
+        getLoadedImageStatus,
+        loadImageFromUrl,
+        maxAspectRatio: 3.2,
+        convertHeic: async (blob) => {
+          const { heicTo } = await import("heic-to/csp");
+          return heicTo({ blob, type: "image/png" });
+        },
+        revokeObjectUrl: (url) => URL.revokeObjectURL(url),
+      });
+      if (sequence !== uploadSequence.current) {
+        URL.revokeObjectURL(prepared.url);
+        return;
+      }
+      // Keep the original for zooming. Bound mask and canvas memory on phone photos.
+      const { width, height } = getRasterSize(prepared.image);
+      const scale = Math.min(1, 2048 / Math.max(width, height));
+      let raster: RasterSource = prepared.image;
+      if (scale < 1) {
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(width * scale));
+        canvas.height = Math.max(1, Math.round(height * scale));
+        const context = canvas.getContext("2d");
+        if (context) {
+          context.drawImage(prepared.image, 0, 0, canvas.width, canvas.height);
+          raster = canvas;
+        }
+      }
+      setUploadMessage("");
+      applyUploadedImageState({ ...prepared, image: raster });
+    } catch {
+      if (sequence === uploadSequence.current) {
+        setUploadMessage(`„${file.name}“ konnte nicht geöffnet werden. Wähle ein anderes Foto oder speichere es als JPEG oder PNG.`);
+      }
+    }
+  }, [applyUploadedImageState]);
 
   const handleFile = async (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      await handleImageUpload(file);
-    }
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (file) await handleImageUpload(file);
   };
 
   const handleCanvasClick = (event: MouseEvent<HTMLCanvasElement>) => {
@@ -412,7 +438,7 @@ export const usePageHandlers = ({
 
     const file = findFirstImageFile(event.dataTransfer.files);
     if (!file) {
-      setStatus(pageText.dropImagePrompt);
+      setUploadMessage(pageText.dropImagePrompt);
       return;
     }
 
@@ -514,6 +540,7 @@ export const usePageHandlers = ({
     handleDrop,
     handleFile,
     handleImageUpload,
+    uploadMessage,
     resetCurrentAnchors,
     resetSelection,
     retargetPrompt,

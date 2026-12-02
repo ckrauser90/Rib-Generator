@@ -286,6 +286,7 @@ export const validateToolGeometry = (
   outline: Point[],
   profile: Point[],
   holes: ToolHole[],
+  gripHolesEnabled = true,
 ): ToolGeometryValidation => {
   const errors: ToolGeometryIssue[] = [];
   const warnings: ToolGeometryIssue[] = [];
@@ -317,11 +318,11 @@ export const validateToolGeometry = (
     }
   }
 
-  if (holes.length !== 2) {
+  if (holes.length !== (gripHolesEnabled ? 2 : 0)) {
     errors.push({
       severity: "error",
       code: "hole-count",
-      message: "Es muessen immer genau zwei Griffloecher vorhanden sein.",
+      message: gripHolesEnabled ? "Für diese Rib werden zwei Grifflöcher erwartet." : "Die Grifflöcher sind ausgeschaltet.",
       details: { holes: holes.length },
     });
   }
@@ -412,6 +413,7 @@ export const buildRibToolOutline = (
   manualAnchors?: ProfileAnchors | null,
   shapeBoost = 1,
   photoTransform?: PhotoEdgeTransform,
+  gripHolesEnabled = true,
 ): ToolOutlineResult => {
   if (workProfile.length < 2) {
     return {
@@ -514,38 +516,40 @@ export const buildRibToolOutline = (
   const denseProfile = backingShift ? edited.map(p => ({ x: p.x + backingShift, y: p.y })) : edited;
   const backingWidth = totalWidthMm + backingShift;
   const provisionalSupportProfile = buildSupportSideProfile(denseProfile, backingWidth, []);
-  const holePlan = buildGripHoles(backingWidth, totalHeight, denseProfile, provisionalSupportProfile);
+  const resolvedWidthMm = gripHolesEnabled
+    ? buildGripHoles(backingWidth, totalHeight, denseProfile, provisionalSupportProfile).resolvedWidthMm
+    : backingWidth;
   const finalProfile = denseProfile.map((point) => ({
-    x: point.x + (holePlan.resolvedWidthMm - backingWidth),
+    x: point.x + (resolvedWidthMm - backingWidth),
     y: point.y,
   }));
   const finalAnchorHints = mappedAnchorHints
     ? {
         top: {
-          x: mappedAnchorHints.top.x + (holePlan.resolvedWidthMm - totalWidthMm),
+          x: mappedAnchorHints.top.x + (resolvedWidthMm - totalWidthMm),
           y: mappedAnchorHints.top.y,
         },
         bottom: {
-          x: mappedAnchorHints.bottom.x + (holePlan.resolvedWidthMm - totalWidthMm),
+          x: mappedAnchorHints.bottom.x + (resolvedWidthMm - totalWidthMm),
           y: mappedAnchorHints.bottom.y,
         },
       }
     : null;
   const denseAnchors = detectProfileAnchors(finalProfile, finalAnchorHints);
-  const centeredSupportProfile = buildSupportSideProfile(finalProfile, holePlan.resolvedWidthMm, []);
-  const provisionalHoles = buildGripHoles(
-    holePlan.resolvedWidthMm,
+  const centeredSupportProfile = buildSupportSideProfile(finalProfile, resolvedWidthMm, []);
+  const provisionalHoles = gripHolesEnabled ? buildGripHoles(
+    resolvedWidthMm,
     totalHeight,
     finalProfile,
     centeredSupportProfile,
-  ).holes;
-  const supportProfile = buildSupportSideProfile(finalProfile, holePlan.resolvedWidthMm, provisionalHoles);
-  const holes = buildGripHoles(
-    holePlan.resolvedWidthMm,
+  ).holes : [];
+  const supportProfile = buildSupportSideProfile(finalProfile, resolvedWidthMm, provisionalHoles);
+  const holes = gripHolesEnabled ? buildGripHoles(
+    resolvedWidthMm,
     totalHeight,
     finalProfile,
     supportProfile,
-  ).holes;
+  ).holes : [];
 
   return {
     outline:
@@ -568,8 +572,8 @@ export const buildRibToolOutline = (
     workEdge: finalProfile,
     holes,
     anchors: denseAnchors,
-    resolvedWidthMm: holePlan.resolvedWidthMm,
-    autoWidened: holePlan.resolvedWidthMm > toolWidthMm + 0.001,
+    resolvedWidthMm,
+    autoWidened: resolvedWidthMm > toolWidthMm + 0.001,
   };
 };
 
@@ -772,6 +776,7 @@ export function createExtrudedStl(
   manualAnchors?: ProfileAnchors | null,
   bevelStrength = 68,
   shapeBoost = 1,
+  gripHolesEnabled = true,
 ) {
   if (workProfile.length < 6) {
     throw new Error("Nicht genug Konturpunkte fuer den STL-Export.");
@@ -788,6 +793,8 @@ export function createExtrudedStl(
     printFriendliness,
     manualAnchors,
     shapeBoost,
+    undefined,
+    gripHolesEnabled,
   );
   return exportRibOutline(toolGeometry.outline, toolGeometry.holes, thicknessMm, bevelStrength).buffer;
 }

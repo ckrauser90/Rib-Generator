@@ -11,7 +11,7 @@ type Props = {
   height: number;
   raw: Point[];
   edge: Point[];
-  editable: boolean;
+  manualActive: boolean;
   canUndo: boolean;
   pins: number[];
   onPins: (pins: number[]) => void;
@@ -21,7 +21,7 @@ type Props = {
   onClose: () => void;
 };
 
-export function EdgeReview({ url, width, height, raw, edge, editable, canUndo, pins, onPins, onApply, onUndo, onReset, onClose }: Props) {
+export function EdgeReview({ url, width, height, raw, edge, manualActive, canUndo, pins, onPins, onApply, onUndo, onReset, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const svg = useRef<SVGSVGElement>(null);
   const gesture = useRef<{ start: Point; path: Point[]; id: number } | null>(null);
@@ -54,7 +54,7 @@ export function EdgeReview({ url, width, height, raw, edge, editable, canUndo, p
   }
 
   function start(event: PointerEvent<SVGSVGElement>) {
-    if (!editable || showRaw || gesture.current || event.button !== 0) return;
+    if (showRaw || gesture.current || event.button !== 0) return;
     const p = photoPoint(event);
     setBefore(false);
     if (mode === "pin") {
@@ -105,9 +105,9 @@ export function EdgeReview({ url, width, height, raw, edge, editable, canUndo, p
   const photo = <image href={url} x="0" y="0" width={width} height={height} preserveAspectRatio="none" />;
   const curve = <polyline points={line} fill="none" stroke={showRaw ? "#fc7747" : "#00e6cc"} strokeWidth="2" vectorEffect="non-scaling-stroke" />;
   return <dialog ref={dialog} className={styles.dialog} onCancel={onClose} aria-label="Arbeitskante am Foto">
-    <header><h2>{editable ? "Linie verfeinern" : "Arbeitskante prüfen"}</h2><button onClick={onClose} aria-label="Schließen">Schließen</button></header>
+    <header><h2>Kontur von Hand verfeinern</h2><button onClick={onClose} aria-label="Schließen">Schließen</button></header>
     <div className={styles.row}>
-      <button aria-pressed={showRaw} onClick={() => setShowRaw(true)}>Erkannte Kante</button>
+      <button aria-pressed={showRaw} onClick={() => setShowRaw(true)}>{manualActive ? "Gesetzte Kante" : "Erkannte Kante"}</button>
       <button aria-pressed={!showRaw && !before} onClick={() => { setBefore(false); setShowRaw(false); }}>Arbeitskante</button>
       {draft && <button aria-pressed={before && !showRaw} onClick={() => { setBefore(true); setShowRaw(false); }}>Vor Änderung</button>}
     </div>
@@ -125,18 +125,16 @@ export function EdgeReview({ url, width, height, raw, edge, editable, canUndo, p
       <label>Zoom <input type="range" min="1" max="10" step=".1" value={zoom} onChange={e => setZoom(Number(e.target.value))} /></label>
       <label>Bildausschnitt <input type="range" min="0" max="100" value={position} onChange={e => setPosition(Number(e.target.value))} /></label>
     </div>
-    {editable && <>
-      <div className={styles.row}>
-        {([["point","Punkt ziehen"],["trace","Abschnitt nachzeichnen"],["pin","Rille fixieren"]] as const).map(([id,label]) =>
-          <button key={id} aria-pressed={mode === id} onClick={() => { setMode(id); setShowRaw(false); setDraft(null); setBefore(false); }}>{label}</button>)}
-      </div>
-      <p>{mode === "point" ? "Greife die Linie und ziehe sie seitlich an die Gefäßkante." : mode === "trace" ? "Beginne auf der Linie und zeichne bis zum Abschnittsende nach oben oder unten." : "Tippe auf die Höhe der Rille. Erneutes Tippen löst die Fixierung."}</p>
-      <div className={styles.row}>
-        <button disabled={!draft} onClick={() => { if (draft) onApply(draft); setDraft(null); setBefore(false); setShowRaw(false); }}>Übernehmen</button>
-        <button disabled={!draft} onClick={() => { setDraft(null); setBefore(false); }}>Verwerfen</button>
-        <button disabled={!canUndo || !!draft} onClick={onUndo}>Rückgängig</button>
-        <button disabled={!canUndo && !draft && !pins.length} onClick={() => { setDraft(null); setBefore(false); onReset(); }}>Automatische Linie wiederherstellen</button>
-      </div>
-    </>}
+    <div className={styles.row}>
+      {([["point","Punkt ziehen"],["trace","Abschnitt nachzeichnen"],["pin","Rille fixieren"]] as const).map(([id,label]) =>
+        <button key={id} aria-pressed={mode === id} onClick={() => { setMode(id); setShowRaw(false); setDraft(null); setBefore(false); }}>{label}</button>)}
+    </div>
+    <p>{mode === "point" ? "Greife die Linie und ziehe sie seitlich an die Gefäßkante." : mode === "trace" ? "Beginne auf der Linie und zeichne bis zum Abschnittsende nach oben oder unten." : "Tippe auf die Höhe der Rille. Erneutes Tippen löst die Fixierung."}</p>
+    <div className={styles.row}>
+      <button disabled={!draft} onClick={() => { if (draft) onApply(draft); setDraft(null); setBefore(false); setShowRaw(false); }}>Übernehmen</button>
+      <button disabled={!draft} onClick={() => { setDraft(null); setBefore(false); }}>Verwerfen</button>
+      <button disabled={!canUndo || !!draft} onClick={onUndo}>Rückgängig</button>
+      <button disabled={!canUndo && !draft && !pins.length} onClick={() => { setDraft(null); setBefore(false); onReset(); }}>{manualActive ? "Gesetzte Linie wiederherstellen" : "Automatische Linie wiederherstellen"}</button>
+    </div>
   </dialog>;
 }

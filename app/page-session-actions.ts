@@ -43,7 +43,7 @@ type UsePageSessionActionsOptions = {
   setProfileImageSize: Dispatch<
     SetStateAction<{ width: number; height: number } | null>
   >;
-  setPromptPoint: Dispatch<SetStateAction<Point | null>>;
+  setPromptPoint: (point: Point | null) => void;
   setReferenceBounds: Dispatch<
     SetStateAction<{ minY: number; maxY: number } | null>
   >;

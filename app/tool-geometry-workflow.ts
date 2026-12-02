@@ -28,6 +28,7 @@ type BuildPreparedToolGeometryStateOptions = {
   referenceBounds?: { minY: number; maxY: number } | null;
   shapeBoost?: number;
   toolHeightMm: number;
+  gripHolesEnabled?: boolean;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
 };
@@ -47,6 +48,7 @@ export const buildPreparedToolGeometryState = ({
   referenceBounds,
   shapeBoost = 1,
   toolHeightMm,
+  gripHolesEnabled,
   toolWidthMm,
   workProfileSide,
 }: BuildPreparedToolGeometryStateOptions): ToolGeometryState => {
@@ -89,6 +91,7 @@ export const buildPreparedToolGeometryState = ({
     shapeBoost,
     showAnchors: anchorEditMode || !currentAnchorsConfirmed,
     toolHeightMm,
+    gripHolesEnabled,
     toolWidthMm,
     workProfile: correctedProfile,
     workProfileSide,

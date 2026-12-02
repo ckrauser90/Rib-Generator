@@ -17,8 +17,7 @@ import styles from "./easy.module.css";
 
 export type PhotoStepProps = {
   dragActive: boolean;
-  segmenterState: "loading" | "ready" | "error";
-  status: string;
+  uploadMessage: string;
   tipsOpen: boolean;
   onDragLeave: (event: DragEvent<HTMLDivElement>) => void;
   onDragOver: (event: DragEvent<HTMLDivElement>) => void;
@@ -35,8 +34,7 @@ export type PhotoStepProps = {
 
 export function PhotoStep({
   dragActive,
-  segmenterState,
-  status,
+  uploadMessage,
   tipsOpen,
   onDragLeave,
   onDragOver,
@@ -48,7 +46,6 @@ export function PhotoStep({
   onPhotoArrived,
 }: PhotoStepProps) {
   const cameraInputRef = useRef<HTMLInputElement>(null);
-  const galleryInputRef = useRef<HTMLInputElement>(null);
   const [tipsBeforeCamera, setTipsBeforeCamera] = useState(false);
   const [guidedOpen, setGuidedOpen] = useState(false);
 
@@ -60,11 +57,6 @@ export function PhotoStep({
   const clickCameraInput = () => {
     onCaptureStart?.("kamera");
     cameraInputRef.current?.click();
-  };
-
-  const openGallery = () => {
-    onCaptureStart?.("galerie");
-    galleryInputRef.current?.click();
   };
 
   const fileChangeFrom = (mode: CaptureMode) => (event: ChangeEvent<HTMLInputElement>) => {
@@ -115,14 +107,14 @@ export function PhotoStep({
         onDragLeave={onDragLeave}
         onDrop={drop}
       >
-        <div className={styles.dropZone}>
+        <label className={styles.dropZone} htmlFor="easy-gallery">
           <svg width="90" height="120" viewBox="0 0 200 260" fill="none" aria-hidden>
             <path d="M62 20 L138 20 C134 40 128 50 130 62 C160 90 176 130 168 170 C162 205 145 228 140 240 L60 240 C55 228 38 205 32 170 C24 130 40 90 70 62 C72 50 66 40 62 20 Z" fill="#E8E0D3" stroke="#DDD5C8" strokeWidth="2" />
             <path d="M145 20 C141 40 135 50 137 62 C167 90 183 130 175 170 C169 205 152 228 147 240" stroke="#5C6E52" strokeWidth="4" strokeDasharray="8 7" strokeLinecap="round" />
             <circle cx="145" cy="20" r="6" fill="#5C6E52" /><circle cx="147" cy="240" r="6" fill="#5C6E52" />
           </svg>
-          <span className={styles.dropHint}>Bild hierher ziehen</span>
-        </div>
+          <span className={styles.dropHint}>Foto auswählen, hierher ziehen oder einfügen</span>
+        </label>
       </div>
 
       <div className={styles.controls}>
@@ -133,14 +125,16 @@ export function PhotoStep({
           </svg>
           Foto aufnehmen
         </button>
-        <button type="button" className={styles.secondaryButton} onClick={openGallery}>
+        <label className={`${styles.secondaryButton} ${styles.galleryPicker}`}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="3" y="3" width="18" height="18" rx="2" />
             <circle cx="8.5" cy="8.5" r="1.5" />
             <polyline points="21 15 16 10 5 21" />
           </svg>
-          Aus Galerie wählen
-        </button>
+          Foto aus Galerie oder Datei wählen
+          <input id="easy-gallery" type="file" accept="image/*,.heic,.heif" data-testid="easy-upload-input"
+            onClick={() => onCaptureStart?.("galerie")} onChange={fileChangeFrom("galerie")} />
+        </label>
         <button type="button" className={styles.secondaryButton} onClick={openGuidedCamera} data-testid="easy-guided-button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
             <rect x="3" y="3" width="18" height="18" rx="3" /><line x1="12" y1="3" x2="12" y2="21" /><line x1="6" y1="6.5" x2="18" y2="6.5" /><line x1="6" y1="17.5" x2="18" y2="17.5" />
@@ -150,9 +144,7 @@ export function PhotoStep({
         <button type="button" className={styles.textButton} onClick={() => { setTipsBeforeCamera(false); onTipsOpenChange(true); }}>
           Tipps für ein gutes Foto
         </button>
-        {segmenterState !== "ready" && (
-          <p className={styles.note} role="status">{segmenterState === "error" ? status : "Erkennung wird geladen …"}</p>
-        )}
+        {uploadMessage && <p className={styles.note} role="status">{uploadMessage}</p>}
       </div>
 
       <input
@@ -163,14 +155,6 @@ export function PhotoStep({
         hidden
         onChange={fileChangeFrom("kamera")}
         data-testid="easy-camera-input"
-      />
-      <input
-        ref={galleryInputRef}
-        type="file"
-        accept="image/*"
-        hidden
-        onChange={fileChangeFrom("galerie")}
-        data-testid="easy-upload-input"
       />
 
       {guidedOpen && (

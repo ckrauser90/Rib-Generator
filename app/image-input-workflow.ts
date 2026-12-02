@@ -4,13 +4,12 @@ type LoadImageResult = Pick<
 >;
 
 type PrepareImageUploadOptions<TImage extends LoadImageResult> = {
-  createObjectUrl: (file: File) => string;
+  createObjectUrl: (file: Blob) => string;
   file: File;
   getLoadedImageStatus: (fileName: string, extremeRatio: boolean) => string;
   loadImageFromUrl: (url: string) => Promise<TImage>;
   maxAspectRatio: number;
-  previousImageUrl: string | null;
-  resetSegmenter: () => void;
+  convertHeic: (file: File) => Promise<Blob>;
   revokeObjectUrl: (url: string) => void;
 };
 
@@ -27,7 +26,7 @@ export const isExtremeAspectRatio = (width: number, height: number, maxAspectRat
 
 export const findFirstImageFile = (files: Iterable<File>) => {
   for (const file of files) {
-    if (file.type.startsWith("image/")) {
+    if (file.type.startsWith("image/") || (!file.type && /\.(?:avif|gif|heic|heif|jpe?g|png|webp)$/i.test(file.name))) {
       return file;
     }
   }
@@ -41,17 +40,24 @@ export const prepareImageUpload = async <TImage extends LoadImageResult>({
   getLoadedImageStatus,
   loadImageFromUrl,
   maxAspectRatio,
-  previousImageUrl,
-  resetSegmenter,
+  convertHeic,
   revokeObjectUrl,
 }: PrepareImageUploadOptions<TImage>): Promise<PreparedImageUpload<TImage>> => {
-  if (previousImageUrl?.startsWith("blob:")) {
-    revokeObjectUrl(previousImageUrl);
+  let url = createObjectUrl(file);
+  let image: TImage;
+  try {
+    image = await loadImageFromUrl(url);
+  } catch (error) {
+    revokeObjectUrl(url);
+    if (!/\.hei[cf]$/i.test(file.name) && !/^image\/hei[cf](?:-sequence)?$/i.test(file.type)) throw error;
+    url = createObjectUrl(await convertHeic(file));
+    try {
+      image = await loadImageFromUrl(url);
+    } catch (conversionError) {
+      revokeObjectUrl(url);
+      throw conversionError;
+    }
   }
-
-  resetSegmenter();
-  const url = createObjectUrl(file);
-  const image = await loadImageFromUrl(url);
   const extremeRatio = isExtremeAspectRatio(
     image.naturalWidth || image.width,
     image.naturalHeight || image.height,

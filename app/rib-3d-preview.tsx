@@ -97,7 +97,7 @@ export function Rib3DPreview({ outline, holes, thicknessMm, bevelStrength = 68, 
       const fit = () => {
         if (!canRender()) return;
         const width = Math.max(1, mountNode.clientWidth);
-        const height = Math.max(240, mountNode.clientHeight);
+        const height = Math.max(1, mountNode.clientHeight);
         if (width !== lastWidth || height !== lastHeight) {
           lastWidth = width;
           lastHeight = height;

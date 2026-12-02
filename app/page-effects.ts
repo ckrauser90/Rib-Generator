@@ -40,6 +40,7 @@ type UsePreviewCanvasEffectOptions = {
 };
 
 type UseSegmentationEffectOptions = {
+  manualActive: boolean;
   anchorEditMode: boolean;
   anchorsConfirmedForSide: boolean;
   applyDetectedGeometryState: (nextState: DetectedGeometryState) => void;
@@ -55,6 +56,7 @@ type UseSegmentationEffectOptions = {
   setStatus: (nextStatus: string) => void;
   sourceRaster: RasterSource | null;
   toolHeightMm: number;
+  gripHolesEnabled?: boolean;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
 };
@@ -75,6 +77,7 @@ type UseToolGeometryEffectOptions = {
   referenceBounds: { minY: number; maxY: number } | null;
   shapeBoost: number;
   toolHeightMm: number;
+  gripHolesEnabled?: boolean;
   toolWidthMm: number;
   workProfileSide: WorkProfileSide;
 };
@@ -172,6 +175,7 @@ export const usePreviewCanvasEffect = ({
 };
 
 export const useSegmentationEffect = ({
+  manualActive,
   anchorEditMode,
   anchorsConfirmedForSide,
   applyDetectedGeometryState,
@@ -187,10 +191,12 @@ export const useSegmentationEffect = ({
   setStatus,
   sourceRaster,
   toolHeightMm,
+  gripHolesEnabled,
   toolWidthMm,
   workProfileSide,
 }: UseSegmentationEffectOptions) => {
   useEffect(() => {
+    if (manualActive) return;
     if (!sourceRaster || !promptPoint || segmenterState !== "ready") {
       if (!promptPoint) {
         resetDetectedGeometry();
@@ -217,6 +223,7 @@ export const useSegmentationEffect = ({
           segmenter,
           sourceRaster,
           toolHeightMm,
+          gripHolesEnabled,
           toolWidthMm,
           workProfileSide,
         });
@@ -245,7 +252,7 @@ export const useSegmentationEffect = ({
     return () => {
       cancelled = true;
     };
-  }, [promptPoint, segmenter, segmenterState, sourceRaster]);
+  }, [manualActive, promptPoint, segmenter, segmenterState, sourceRaster]);
 };
 
 export const useToolGeometryEffect = ({
@@ -264,6 +271,7 @@ export const useToolGeometryEffect = ({
   referenceBounds,
   shapeBoost,
   toolHeightMm,
+  gripHolesEnabled,
   toolWidthMm,
   workProfileSide,
 }: UseToolGeometryEffectOptions) => {
@@ -284,6 +292,7 @@ export const useToolGeometryEffect = ({
         referenceBounds,
         shapeBoost,
         toolHeightMm,
+        gripHolesEnabled,
         toolWidthMm,
         workProfileSide,
       }),
@@ -304,6 +313,7 @@ export const useToolGeometryEffect = ({
     referenceBounds,
     shapeBoost,
     toolHeightMm,
+    gripHolesEnabled,
     toolWidthMm,
     workProfileSide,
   ]);
