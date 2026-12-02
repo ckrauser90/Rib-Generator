@@ -271,6 +271,10 @@ test.describe("touch correction", () => {
     await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeEnabled();
     await dialog.getByRole("button", { name: "Schließen" }).tap();
     await page.getByTestId("easy-mode-button").dispatchEvent("click");
+    const [download] = await Promise.all([
+      page.waitForEvent("download"), page.getByTestId("easy-download-button").click(),
+    ]);
+    expect(inspectBinaryStl(await readStl(download)).dimensions[1]).toBeCloseTo(4.2, 2);
     await page.getByRole("button", { name: "Neues Foto" }).click();
     await page.getByTestId("easy-upload-input").setInputFiles(fixturePath);
     await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");

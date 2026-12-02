@@ -148,6 +148,11 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     setPointer(null);
   }
 
+  function compare(previous: boolean) {
+    setBefore(previous);
+    setShowRaw(false);
+  }
+
   const targetX = pointer ? interpolateX(preview, pointer.y) : 0;
   const lensSpan = pointer ? Math.max(size / 8, Math.abs(pointer.x - targetX) * 1.65) : size / 8;
   const photo = <image href={url} x="0" y="0" width={width} height={height} preserveAspectRatio="none" />;
@@ -156,8 +161,8 @@ export function EdgeReview({ url, width, height, raw, edge, manualActive, canUnd
     <header><h2>Kontur von Hand verfeinern</h2><button onClick={onClose} aria-label="Schließen">Schließen</button></header>
     <div className={styles.row}>
       <button aria-pressed={showRaw} onClick={() => setShowRaw(true)}>{manualActive ? "Gesetzte Kante" : "Erkannte Kante"}</button>
-      <button aria-pressed={!showRaw && !before} onClick={() => { setBefore(false); setShowRaw(false); }}>Arbeitskante</button>
-      <button disabled={!draft} aria-pressed={before && !showRaw} onClick={() => { setBefore(true); setShowRaw(false); }}>Vor Änderung</button>
+      <button aria-pressed={!showRaw && !before} onPointerUp={event => { if (event.pointerType === "touch") compare(false); }} onClick={() => compare(false)}>Arbeitskante</button>
+      <button disabled={!draft} aria-pressed={before && !showRaw} onPointerUp={event => { if (event.pointerType === "touch") compare(true); }} onClick={() => compare(true)}>Vor Änderung</button>
     </div>
     <div className={styles.frame}>
       <svg ref={svg} aria-label="Vergrößerter Fotoausschnitt" data-testid="edge-editor-image" viewBox={`${x - size / 2} ${y - size / 2} ${size} ${size}`}
