@@ -1,0 +1,7 @@
+{
+  "name": "rib-kontur-labor",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-10-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "vars": { "MODEL": "openai/gpt-4o-mini" }
+}

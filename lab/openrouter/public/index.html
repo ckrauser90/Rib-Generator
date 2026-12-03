@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KI-Konturtest · Rib-Generator</title>
+<link rel="stylesheet" href="lab.css"><script type="module" src="lab.js"></script>
+<main><header>Rib-Generator · Versuch</header><h1>Arbeitskante prüfen</h1>
+<p>Kann ein Bildmodell kleine Huckel von der gewollten Gefäßform unterscheiden?</p>
+<div class="columns"><section><canvas aria-label="Foto mit eingezeichneter Arbeitskante"></canvas>
+<p id="guide">Die Beispieltasse hat bereits eine Referenzkante.</p>
+<label><input id="overlay" type="checkbox" checked disabled> KI-Vorschlag einblenden</label>
+</section><section><fieldset id="controls"><legend>Vergleich vorbereiten</legend>
+<label>Eigenes Foto <input id="upload" type="file" accept="image/*"></label>
+<button id="example">Beispieltasse laden</button> <button id="undo" disabled>Letzten Punkt entfernen</button>
+<label>Testpasswort <input id="key" type="password" autocomplete="off"></label>
+<p>Beim Prüfen sendet der Testworker das markierte Foto an OpenRouter und den Modellanbieter. Jeder Klick startet einen kostenpflichtigen Modellaufruf.</p>
+<button id="run" disabled>Einmal mit KI prüfen</button></fieldset>
+<p id="status" role="status"></p><p id="cost"></p><ol id="notes"></ol></section></div></main></html>
