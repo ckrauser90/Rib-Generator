@@ -19,8 +19,11 @@ export async function detect(canvas: HTMLCanvasElement, seed = getAutoPromptPoin
   const profile = deriveNormalizedProfileFromMask(mask.binaryMask, mask.width, mask.height, {
     smoothPasses: 1, cropBottomRatio: 0.04, seedPoint: {x: point.x * mask.width, y: point.y * mask.height},
   }, context.getImageData(0, 0, mask.width, mask.height), mask.confidence);
-  const edge = (points: typeof profile.leftWorkProfile) => recognizeProfile(points)
+  const edge = (side: "left" | "right") => recognizeProfile(
+    side === "left" ? profile.leftWorkProfile : profile.rightWorkProfile,
+    {points: side === "left" ? profile.rightWorkProfile : profile.leftWorkProfile, side},
+  )
     .map(p => [p.x * canvas.width / mask.width, p.y * canvas.height / mask.height]);
-  return {left: edge(profile.leftWorkProfile), right: edge(profile.rightWorkProfile),
+  return {left: edge("left"), right: edge("right"),
     side: suggestWorkProfileSide(profile.leftWorkProfile, profile.rightWorkProfile) ?? "right"};
 }

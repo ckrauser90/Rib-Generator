@@ -3,9 +3,49 @@ import { interpolateX } from "../../lib/edge-edit";
 
 type Section = { start: number; end: number; bend: number };
 
+/** Estimate the local wall at the middle of a window. A majority of samples
+ * from the intact sloping wall outweighs a short run along a finger. */
+function localWall(xs: number[], center: number, radius: number) {
+  const slopes: number[] = [];
+  for (let distance = 1; distance <= radius; distance++) {
+    slopes.push((xs[center + distance] - xs[center - distance]) / (2 * distance));
+  }
+  const slope = median(slopes);
+  const intercepts: number[] = [];
+  for (let offset = -radius; offset <= radius; offset++) {
+    intercepts.push(xs[center + offset] - slope * offset);
+  }
+  const x = median(intercepts);
+  const scatter = median(intercepts.map(value => Math.abs(value - x)));
+  return {x, scatter};
+}
+
+type OppositeWall = {points: Point[]; side: "left" | "right"};
+
+/** Correct short outward excursions only when both surrounding walls support
+ * a simple trend. An inward groove or a corresponding bulge is shape evidence. */
+function correctOutwardSteps(samples: number[], opposite: OppositeWall, top: number, step: number) {
+  const across = opposite.points;
+  if (across.length < 8) return samples;
+  const radius = Math.max(4, Math.round(samples.length * 0.12));
+  const other = samples.map((_, i) => interpolateX(across, top + i * step));
+  const tolerance = Math.max(0.65, (samples.length - 1) * step * 0.0025);
+  const outward = opposite.side === "left" ? -1 : 1;
+  return samples.map((value, i) => {
+    if (i < radius || i + radius >= samples.length ||
+        top + (i-radius)*step < across[0].y || top + (i+radius)*step > across[across.length-1].y) return value;
+    const wall = localWall(samples, i, radius);
+    const excess = outward * (value - wall.x);
+    if (excess <= tolerance || wall.scatter > tolerance) return value;
+    const far = localWall(other, i, radius);
+    if (far.scatter > tolerance || Math.abs(other[i]-far.x) > Math.min(tolerance, excess/3)) return value;
+    return wall.x;
+  });
+}
+
 /** Fit continuous lines and quadratic arcs at the scale of the whole vessel.
  * A notch is a shared endpoint where the fitted flanks change direction. */
-export function recognizeProfile(points: Point[]): Point[] {
+export function recognizeProfile(points: Point[], opposite?: OppositeWall): Point[] {
   if (points.length < 8) return points;
   const top = points[0].y;
   const height = points[points.length - 1].y - top;
@@ -14,7 +54,8 @@ export function recognizeProfile(points: Point[]): Point[] {
   // Equal spacing makes costs independent of camera resolution and bounds the search.
   const count = Math.min(points.length, 129);
   const step = height / (count - 1);
-  const samples = Array.from({length: count}, (_, i) => interpolateX(points, top + i * step));
+  const raw = Array.from({length: count}, (_, i) => interpolateX(points, top + i * step));
+  const samples = opposite ? correctOutwardSteps(raw, opposite, top, step) : raw;
   const tolerance = Math.max(0.65, height * 0.003);
   const x = samples.map((value, i) => {
     if (i < 2 || i >= count - 2) return value;

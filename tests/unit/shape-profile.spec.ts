@@ -17,3 +17,19 @@ test("a curved foot and a V between rounded lobes survive fitting",()=>{
   for(const y of [16,64,96,128,160,192,224,256]) expect(Math.abs(fitted[y].x-shape(y))).toBeLessThan(2.5);
   expect(fitted[128].x).toBeLessThan(Math.min(fitted[120].x,fitted[136].x)-3);
 });
+
+test("uses the opposite wall to remove two finger steps on a tapered cup", () => {
+  const wall = (y:number) => 64 + 0.08*y;
+  const steps = (y:number) => (y >= 64 && y <= 74 ? 4 : y >= 100 && y <= 120 ? 5 : 0);
+  for (const side of ["left","right"] as const) {
+    const sign = side === "left" ? -1 : 1;
+    const reference = (y:number) => side === "left" ? wall(y) : 256-wall(y);
+    const edge = profile(y=>reference(y) + sign*steps(y));
+    const opposite = profile(y=>256-reference(y));
+    const fitted = recognizeProfile(edge,{points:opposite,side});
+    expect(Math.max(...fitted.map(p=>Math.abs(p.x-reference(p.y))))).toBeLessThan(1);
+    // A real circumferential ridge produces the same feature across the vessel.
+    const ridge = recognizeProfile(edge,{points:profile(y=>256-reference(y)-sign*steps(y)),side});
+    expect(Math.abs(ridge[110].x-reference(110))).toBeGreaterThan(3);
+  }
+});
