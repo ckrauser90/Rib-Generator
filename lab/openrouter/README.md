@@ -1,6 +1,6 @@
 # KI-Konturtest
 
-Separater Cloudflare Worker für einen Bildvergleich. Der Versuch startet mit der Beispieltasse und einer vorbereiteten Referenzkante. Bei einem eigenen Foto wird die zu prüfende Kante von oben nach unten angetippt. „Einmal mit KI prüfen“ sendet das verkleinerte JPEG mit eingezeichneter Kante und deren Punktkoordinaten an OpenRouter. Das Modell kann begründete gerade Ersatzabschnitte vorschlagen. Die gelbe Überlagerung lässt sich ausblenden.
+Separater Cloudflare Worker für einen Bildvergleich. Bei der Beispieltasse und bei eigenen Fotos ermittelt MediaPipe die Maske ab der Bildmitte. Die Profilberechnung und die Seitenwahl verwenden die Funktionen des Generators. Ein Tipp ins Gefäß setzt den Erkennungspunkt neu. „Andere Seite“ wechselt die Arbeitskante. „Einmal mit KI prüfen“ sendet das verkleinerte JPEG mit eingezeichneter Kante und deren Punktkoordinaten an OpenRouter. Das Modell kann begründete gerade Ersatzabschnitte vorschlagen. Die gelbe Überlagerung lässt sich ausblenden.
 
 ## Bereitstellen
 

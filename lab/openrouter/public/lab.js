@@ -1,15 +1,15 @@
-import {reference} from './reference.js';
+import {detect} from './runtime/detect.js';
 
 const byId = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const status = byId('status');
-let photo, points = [], proposals = [], editable = false, loading = false;
+let photo, points = [], proposals = [], edges = null, side = "right", loading = false;
 let imageRequest = 0;
 
 function controls() {
   byId('run').disabled = loading || !photo || points.length < 2 || !byId('key').value.trim();
-  byId('undo').disabled = !editable || !points.length;
+  byId('side').disabled = loading || !edges;
   byId('overlay').disabled = !proposals.length;
 }
 
@@ -35,38 +35,57 @@ function paint(showSuggestions = true) {
   }
 }
 function resetResult() {
-  proposals = []; status.textContent = ''; byId('notes').replaceChildren(); controls(); paint();
+  proposals = []; byId('cost').textContent=''; status.textContent = ''; byId('notes').replaceChildren(); controls(); paint();
 }
-async function load(url, example) {
+async function load(url) {
   const request = ++imageRequest;
-  loading = true; photo = null; points = []; ctx.clearRect(0,0,canvas.width,canvas.height); resetResult();
+  loading = true; edges = null; photo = null; points = []; ctx.clearRect(0,0,canvas.width,canvas.height); resetResult();
   try {
     const img = new Image(); img.src = url; await img.decode();
     if (request !== imageRequest) return;
     const scale = Math.min(1,1200/Math.max(img.naturalWidth,img.naturalHeight));
     canvas.width = Math.round(img.naturalWidth*scale); canvas.height = Math.round(img.naturalHeight*scale);
-    photo = img; editable = !example; points = example ? reference.map(([x,y])=>[x*scale,y*scale]) : [];
-    byId('guide').textContent = example ? 'Grün zeigt die vorbereitete Referenzkante der Beispieltasse.' :
-      'Tippe die zu prüfende Kante von oben nach unten an. Markiere auch die Unebenheit und beide angrenzenden Abschnitte.';
-    paint();
+    photo = img;
+    await recognize(request);
   } catch { if(request === imageRequest) status.textContent = 'Das Foto ließ sich nicht öffnen.'; }
   finally { if(request === imageRequest) { loading = false; controls(); } }
 }
-byId('example').onclick = () => { byId('upload').value=''; load('tasse.jpg', true); };
+byId('example').onclick = () => { byId('upload').value=''; load('tasse.jpg'); };
 byId('upload').onchange = async event => {
   const file = event.target.files[0]; if (!file) return;
   const url = URL.createObjectURL(file);
-  try { await load(url,false); } finally { URL.revokeObjectURL(url); }
+  try { await load(url); } finally { URL.revokeObjectURL(url); }
 };
+function selectSide() {
+  points = edges[side];
+  byId('guide').textContent = 'Grün zeigt die erkannte Arbeitskante. Tippe ins Gefäß, um die Erkennung dort neu zu starten.';
+  resetResult();
+}
+async function recognize(request, seed) {
+  loading = true; points = []; edges = null; resetResult();
+  byId('guide').textContent = 'Gefäßkontur wird erkannt …';
+  // Snapshot before inference so a newly selected photo cannot change this input.
+  const raster = document.createElement('canvas');
+  raster.width = canvas.width; raster.height = canvas.height;
+  raster.getContext('2d').drawImage(photo,0,0,raster.width,raster.height);
+  try {
+    const found = await detect(raster,seed);
+    if(request !== imageRequest) return;
+    if(found[found.side].length < 3) throw new Error('Keine durchgehende Gefäßkante gefunden.');
+    edges = found; side = found.side; selectSide();
+  } catch(error) {
+    if(request === imageRequest) {
+      byId('guide').textContent = 'Tippe mitten ins Gefäß, um die Erkennung erneut zu starten.';
+      status.textContent = 'Konturerkennung: '+error.message;
+    }
+  } finally { if(request === imageRequest) { loading=false; controls(); } }
+}
 canvas.onclick = e => {
-  if (!editable || loading || !photo || byId('controls').disabled) return;
-  const box = canvas.getBoundingClientRect();
-  const x = Math.round((e.clientX-box.left)*canvas.width/box.width);
-  const y = Math.round((e.clientY-box.top)*canvas.height/box.height);
-  if (points.length && y <= points.at(-1)[1]) { status.textContent='Setze den nächsten Punkt weiter unten.'; return; }
-  points.push([x,y]); resetResult();
+  if (!photo || loading || byId('controls').disabled) return;
+  const box=canvas.getBoundingClientRect();
+  recognize(++imageRequest,{x:(e.clientX-box.left)*canvas.width/box.width,y:(e.clientY-box.top)*canvas.height/box.height});
 };
-byId('undo').onclick = () => { points.pop(); resetResult(); };
+byId('side').onclick = () => { side = side==='left'?'right':'left'; selectSide(); };
 byId('key').oninput = controls;
 byId('overlay').onchange = () => paint();
 
@@ -105,4 +124,4 @@ byId('run').onclick = async () => {
       error.name==='TimeoutError' ? 'OpenRouter hat innerhalb von 90 Sekunden nicht geantwortet.' : error.message;
   } finally { byId('controls').disabled = false; controls(); }
 };
-load('tasse.jpg',true);
+load('tasse.jpg');
