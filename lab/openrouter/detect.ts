@@ -1,6 +1,6 @@
 import { createSegmenter, segmentWithOwnedMask } from "../../lib/mediapipe-core";
 import { deriveNormalizedProfileFromMask } from "../../lib/profile-normalization";
-import { buildGeometryWorkProfile } from "../../app/profile-geometry";
+import { recognizeProfile } from "./shape-profile";
 import { getAutoPromptPoint, suggestWorkProfileSide } from "../../app/easy-flow";
 import { MASK_THRESHOLD } from "../../app/segmenter-choice";
 
@@ -19,7 +19,7 @@ export async function detect(canvas: HTMLCanvasElement, seed = getAutoPromptPoin
   const profile = deriveNormalizedProfileFromMask(mask.binaryMask, mask.width, mask.height, {
     smoothPasses: 1, cropBottomRatio: 0.04, seedPoint: {x: point.x * mask.width, y: point.y * mask.height},
   }, context.getImageData(0, 0, mask.width, mask.height), mask.confidence);
-  const edge = (points: typeof profile.leftWorkProfile) => buildGeometryWorkProfile(points, 10)
+  const edge = (points: typeof profile.leftWorkProfile) => recognizeProfile(points)
     .map(p => [p.x * canvas.width / mask.width, p.y * canvas.height / mask.height]);
   return {left: edge(profile.leftWorkProfile), right: edge(profile.rightWorkProfile),
     side: suggestWorkProfileSide(profile.leftWorkProfile, profile.rightWorkProfile) ?? "right"};
