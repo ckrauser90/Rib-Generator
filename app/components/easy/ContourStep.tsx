@@ -117,6 +117,7 @@ export function ContourStep({
           Zieh <strong>Start</strong> und <strong>Ende</strong> auf der grünen Linie dorthin, wo die Rib die Form
           abnehmen soll.
         </p>
+        {review}
       </div>
 
       <div className={`${styles.visual} ${styles.canvasFrame}`}>
@@ -150,7 +151,6 @@ export function ContourStep({
       </div>
 
       <div className={styles.controls}>
-        {review}
         <div className={styles.historyActions}>
           <button type="button" onClick={onUndo} disabled={!canUndo || segmenting} data-testid="easy-undo">↶ Rückgängig</button>
           <button type="button" onClick={onResetAnchors} disabled={!contourReady || segmenting} data-testid="easy-reset-anchors">Automatisch setzen</button>

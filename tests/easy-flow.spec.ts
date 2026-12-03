@@ -404,3 +404,21 @@ test("a contour can be set and exported while the model is unavailable", async (
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
   expect(inspectBinaryStl(await readStl(file)).dimensions[2]).toBeCloseTo(120 / .88, 1);
 });
+
+test("set a straight section at the anchor step and export it", async ({ page }) => {
+  await uploadAndWaitForContour(page);
+  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
+  await page.getByRole("button", { name: "Gerade setzen" }).click();
+  const surface = page.getByLabel("Zeichenfläche");
+  const points = await surface.locator("polyline").evaluate(line => [0.2, 0.75].map(t => {
+    const curve = line as SVGPolylineElement;
+    const p = curve.getPointAtLength(curve.getTotalLength() * t).matrixTransform(curve.getScreenCTM()!);
+    return { x: p.x + 5, y: p.y };
+  }));
+  for (const point of points) await page.mouse.click(point.x, point.y);
+  await page.getByRole("button", { name: "Übernehmen" }).click();
+  await expect(page.getByTestId("easy-flow")).toHaveAttribute("data-step", "kontur");
+  await page.getByTestId("easy-create-button").click();
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
+  expect(inspectBinaryStl(await readStl(file)).dimensions[1]).toBeCloseTo(4.2, 1);
+});
