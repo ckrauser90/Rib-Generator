@@ -36,7 +36,7 @@ export default {
       response = await fetch('https://openrouter.ai/api/v1/chat/completions',{
         method:'POST',redirect:'manual',signal:controller.signal,
         headers:{Authorization:'Bearer '+env.OPENROUTER_API_KEY,'Content-Type':'application/json'},
-        body:JSON.stringify({model:env.MODEL,max_tokens:700,provider:{require_parameters:true},
+        body:JSON.stringify({model:env.MODEL,modalities:['text'],max_tokens:700,provider:{require_parameters:true},
           response_format:{type:'json_schema',json_schema:{name:'konturpruefung',strict:true,schema}},
           messages:[{role:'user',content:[{type:'text',text:prompt},{type:'image_url',image_url:{url:image}}]}]})
       });
