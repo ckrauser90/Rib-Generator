@@ -15,6 +15,25 @@ export function interpolateX(points: Point[], y: number) {
   return a.x + fraction * (b.x - a.x);
 }
 
+/** Sample at equal height intervals so slow finger movements do not get extra weight.
+ * The short symmetric filter preserves straight slopes and fixes both end points. */
+export function smoothHandTrace(points: Point[], profileHeight: number): Point[] {
+  const first = points[0], last = points[points.length - 1];
+  if (points.length <= 2 || last.y <= first.y) return points;
+  const span = last.y - first.y;
+  const radius = Math.min(span / 4, profileHeight * 0.035);
+  const steps = Math.max(2, Math.ceil(span / Math.max(0.5, radius / 4)));
+  return Array.from({ length: steps + 1 }, (_, index) => {
+    if (index === 0) return first;
+    if (index === steps) return last;
+    const y = first.y + span * index / steps;
+    const step = Math.min(radius, y - first.y, last.y - y) / 4;
+    let x = 0;
+    for (let k = -4; k <= 4; k++) x += (5 - Math.abs(k)) * interpolateX(points, y + k * step);
+    return { x: x / 25, y };
+  });
+}
+
 const ease = (value: number) => {
   const t = Math.max(0, Math.min(1, value));
   return t * t * (3 - 2 * t);

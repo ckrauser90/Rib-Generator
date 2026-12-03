@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Point } from "../../lib/contour-base";
-import { interpolateX, strokeOffset, type EdgeStroke } from "../../lib/edge-edit";
+import { interpolateX, smoothHandTrace, strokeOffset, type EdgeStroke } from "../../lib/edge-edit";
 import styles from "./thumb-editor.module.css";
 
 type Props = {
@@ -23,6 +23,8 @@ export function ThumbEditor({url,width,height,edge,raw,pins,manualActive,canUndo
   const touches = useRef(new Map<number, Point>());
   const pinch = useRef<{camera: Camera; center: Point; distance: number} | null>(null);
   const path = useRef<Point[]>([]);
+  const [straight, setStraight] = useState(false);
+  const [lineStart, setLineStart] = useState<Point | null>(null);
   const [offset, setOffset] = useState(112);
   const [bounds, setBounds] = useState({width: 1,height: 1});
   const [custom, setCustom] = useState<Camera | null>(null);
@@ -46,26 +48,24 @@ export function ThumbEditor({url,width,height,edge,raw,pins,manualActive,canUndo
     return () => { observer.disconnect(); modal.close(); };
   }, []);
   const top = edge[0].y, bottom = edge[edge.length-1].y;
-  const minX = Math.min(...edge.map(p=>p.x)), maxX = Math.max(...edge.map(p=>p.x));
   const gap = Math.min(offset, bounds.height * .45);
-  const fit = Math.max(.001, Math.min((bounds.width-48)/Math.max(1,maxX-minX),
-    (bounds.height-gap-48)/Math.max(1,bottom-top)));
-  const camera = custom ?? {scale: fit, x: (bounds.width-fit*(minX+maxX))/2,
-    y: (bounds.height-gap-fit*(top+bottom))/2};
+  const fit = Math.max(.001, Math.min((bounds.width-16)/width, (bounds.height-gap-16)/height));
+  const camera = custom ?? {scale: fit, x: (bounds.width-fit*width)/2,
+    y: (bounds.height-gap-fit*height)/2};
   function position(e: PointerEvent<SVGSVGElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
     return {x:e.clientX-rect.left,y:e.clientY-rect.top};
   }
   function record(e: PointerEvent<SVGSVGElement>, pos: Point) {
     const p = {x: clamp((pos.x-camera.x)/camera.scale,0,width),
-      y: clamp((pos.y-(e.pointerType === "touch" ? gap : 0)-camera.y)/camera.scale,top,bottom)};
+      y: clamp((pos.y-(e.pointerType === "touch" && !straight ? gap : 0)-camera.y)/camera.scale,top,bottom)};
     setCursor(p);
     const points = path.current;
     const last = points.at(-1);
     if (last && Math.abs(last.y-p.y)<.25) return;
     if (points.length>1 && (last!.y-points[0].y)*(p.y-last!.y)<0) return;
     points.push(p);
-    setLive(points.slice());
+    if (!straight) setLive(points.slice());
   }
   function down(e: PointerEvent<SVGSVGElement>) {
     if (e.button !== 0 || touches.current.size >= 2 || options) return;
@@ -93,18 +93,33 @@ export function ThumbEditor({url,width,height,edge,raw,pins,manualActive,canUndo
     const ratio=scale/start.camera.scale;
     setCustom({scale,x:center.x-(start.center.x-start.camera.x)*ratio,y:center.y-(start.center.y-start.camera.y)*ratio});
   }
+  function propose(points: Point[]) {
+    const first = points[0].y, last = points[points.length-1].y;
+    const rows = new Set(points.map(p => p.y));
+    for (const p of edge) if (p.y > first && p.y < last) rows.add(p.y);
+    const samples = [...rows].sort((a,b) => a-b).map(y => ({
+      y, x: interpolateX(points,y) - interpolateX(edge,y),
+    }));
+    setDraft({samples,pins,feather:Math.max(1,(bottom-top)*.015)});
+    setCompare(false);
+  }
+
   function finish(e: PointerEvent<SVGSVGElement>, cancelled=false) {
     if (!touches.current.has(e.pointerId)) return;
     if (!cancelled && !pinch.current) {
       record(e,position(e));
       const points=path.current.slice().sort((a,b)=>a.y-b.y);
-      if (points.length>1) {
-        const first=points[0].y,last=points[points.length-1].y;
-        const rows=new Set(points.map(p=>p.y));
-        for (const p of edge) if (p.y>first && p.y<last) rows.add(p.y);
-        const samples=[...rows].sort((a,b)=>a-b).map(y=>({y,x:interpolateX(points,y)-interpolateX(edge,y)}));
-        setDraft({samples,pins,feather:Math.max(1,(bottom-top)*.015)});
-        setCompare(false);
+      if (straight) {
+        const pos = position(e);
+        const point = {x: clamp((pos.x-camera.x)/camera.scale,0,width),
+          y: clamp((pos.y-camera.y)/camera.scale,top,bottom)};
+        if (!lineStart) { setLineStart(point); setDraft(null); }
+        else if (Math.abs(point.y-lineStart.y) >= 1) {
+          propose([lineStart,point].sort((a,b)=>a.y-b.y));
+          setLineStart(null);
+        }
+      } else if (points.length>1) {
+        propose(smoothHandTrace(points,bottom-top));
       }
     }
     touches.current.delete(e.pointerId);
@@ -129,6 +144,7 @@ export function ThumbEditor({url,width,height,edge,raw,pins,manualActive,canUndo
         <image href={url} width={width} height={height} preserveAspectRatio="none" />
         <polyline points={coords(visible)} fill="none" stroke="#00e6cc" strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
         {compare && !cursor && <polyline points={coords(raw)} fill="none" stroke="#ffb751" strokeDasharray="5 5" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
+        {lineStart && <circle cx={lineStart.x} cy={lineStart.y} r={5/camera.scale} fill="#ffda59" />}
       </g>
       {[edge[0],edge[edge.length-1]].map((p,i)=><g key={i} transform={`translate(${camera.x+p.x*camera.scale} ${camera.y+p.y*camera.scale})`}>
         <circle r="3" fill="white"/><text dx="7" dy={i ? 16 : -6}>{i ? "Ende" : "Start"}</text></g>)}
@@ -137,7 +153,10 @@ export function ThumbEditor({url,width,height,edge,raw,pins,manualActive,canUndo
         <path d="M-14 0h11m6 0h11M0 -14v11m0 6v11" stroke="#ffda59" strokeWidth="2.5"/>
       </g>}
     </svg>
-    <footer><p>{compare ? (manualActive ? "Gestrichelt: gesetzte Kontur" : "Gestrichelt: automatische Erkennung") : "Mit einem Finger zeichnen · Mit zwei Fingern zoomen und verschieben"}</p>
+    <footer><div aria-label="Zeichenwerkzeug">{[false,true].map(line =>
+      <button key={String(line)} aria-pressed={straight===line} onClick={()=>{
+        if(straight!==line){setStraight(line);setLineStart(null);setDraft(null);setCompare(false);}
+      }}>{line ? "Gerade setzen" : "Frei zeichnen"}</button>)}</div><p>{compare ? (manualActive ? "Gestrichelt: gesetzte Kontur" : "Gestrichelt: automatische Erkennung") : straight ? (lineStart ? "Tippe auf das Ende der Geraden." : "Tippe direkt auf den Anfang der Geraden.") : "Mit einem Finger zeichnen · Mit zwei Fingern zoomen und verschieben"}</p>
       <div><button disabled={!draft} aria-pressed={compare} onClick={()=>setCompare(!compare)}>Vergleichen</button>
       <button disabled={!draft && !canUndo} onClick={()=>{if(draft){setDraft(null);setCompare(false);}else onUndo();}}>Rückgängig</button>
       <button disabled={!draft} className={styles.apply} onClick={()=>{if(draft){onApply(draft);onClose();}}}>Übernehmen</button></div>
