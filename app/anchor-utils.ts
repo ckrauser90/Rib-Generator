@@ -4,6 +4,7 @@ import { getRasterSize, type RasterSource } from "../lib/perspective";
 export type AnchorHandle = "top" | "bottom";
 
 export type ManualAnchorOverride = {
+  correction?: ReturnType<typeof import("./endpoint-correction").correctEndpoints>;
   topY: number;
   bottomY: number;
 };

@@ -1,3 +1,4 @@
+import { assessProfile } from "../lib/vessel-profile/shape-profile";
 import type { Point, WorkProfileSide } from "../lib/contour";
 import { isE2eMockEnabled, segmentRasterFromPoint } from "../lib/interactive-segmenter";
 import { segmentRasterWithBiRefNet } from "../lib/segmenters/birefnet";
@@ -127,12 +128,29 @@ export const runSegmentationWorkflow = async ({
     segmentationResult.confidence,
   );
 
+  // Fit in mask coordinates, where colour evidence and both vessel walls align.
+  // Return photo coordinates for dragging, the overlay and tool construction.
+  const scaleX = width / segmentationResult.width;
+  const scaleY = height / segmentationResult.height;
+  const toPhoto = ({x,y}: Point) => ({x: x * scaleX, y: y * scaleY});
+  const fitWall = (side: WorkProfileSide) => {
+    const left = side === "left";
+    return assessProfile(left ? contourResult.leftWorkProfile : contourResult.rightWorkProfile,
+      {side, points: left ? contourResult.rightWorkProfile : contourResult.leftWorkProfile},
+      contourImageData).points.map(toPhoto);
+  };
+  const leftWorkProfile = fitWall("left");
+  const rightWorkProfile = fitWall("right");
+  const referenceBounds = {
+    minY: contourResult.referenceBounds.minY * scaleY,
+    maxY: contourResult.referenceBounds.maxY * scaleY,
+  };
   const geometryLeftWorkProfile = buildGeometryWorkProfile(
-    contourResult.leftWorkProfile,
+    leftWorkProfile,
     curveSmoothing,
   );
   const geometryRightWorkProfile = buildGeometryWorkProfile(
-    contourResult.rightWorkProfile,
+    rightWorkProfile,
     curveSmoothing,
   );
   const geometryWorkProfile =
@@ -143,12 +161,11 @@ export const runSegmentationWorkflow = async ({
     currentAnchorsConfirmed: anchorsConfirmedForSide,
     displayedAnchorOverride,
     imageSize: {
-      width: segmentationResult.width,
-      height: segmentationResult.height,
+      width, height,
     },
     printFriendliness,
     profile: geometryWorkProfile,
-    referenceBounds: contourResult.referenceBounds,
+    referenceBounds,
     toolHeightMm,
     gripHolesEnabled,
     toolWidthMm,
@@ -170,14 +187,11 @@ export const runSegmentationWorkflow = async ({
 
   return {
     photoCheck,
-    contour: contourResult.contour,
-    leftWorkProfile: contourResult.leftWorkProfile,
-    profileImageSize: {
-      height: segmentationResult.height,
-      width: segmentationResult.width,
-    },
-    referenceBounds: contourResult.referenceBounds,
-    rightWorkProfile: contourResult.rightWorkProfile,
+    contour: contourResult.contour.map(toPhoto),
+    leftWorkProfile,
+    profileImageSize: {width, height},
+    referenceBounds,
+    rightWorkProfile,
     status: getContourReadyStatus(
       contourResult.usableColumns,
       workProfileSide,

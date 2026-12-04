@@ -128,8 +128,8 @@ export const buildDiagnosticsSnapshot = ({
           },
         }
       : null,
-    manualOverride: currentAnchorOverride,
-    draftOverride: currentDraftAnchorOverride,
+    manualOverride: currentAnchorOverride && {topY: currentAnchorOverride.topY, bottomY: currentAnchorOverride.bottomY},
+    draftOverride: currentDraftAnchorOverride && {topY: currentDraftAnchorOverride.topY, bottomY: currentDraftAnchorOverride.bottomY},
   },
   measures: {
     requestedHeightMm,

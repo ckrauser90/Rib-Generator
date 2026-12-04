@@ -33,6 +33,7 @@ type UsePreviewCanvasEffectOptions = {
   sourceRaster: RasterSource | null;
   /** Einfacher Ablauf: Bild einpassen, Abschnitt hervorheben, Klickpunkt ausblenden. */
   activeSegment?: Point[];
+  estimated?: {from:number; to:number}[];
   fitToParent?: boolean;
   showPromptPoint?: boolean;
   /** Ändert sich, wenn ein anderer Canvas sichtbar wird (Modus, Schritt). */
@@ -136,6 +137,7 @@ export const usePreviewCanvasEffect = ({
   mobileTab,
   promptPoint,
   sourceRaster,
+  estimated,
   activeSegment,
   fitToParent = false,
   showPromptPoint = true,
@@ -146,7 +148,7 @@ export const usePreviewCanvasEffect = ({
 
     drawPreview(canvasRef.current, {
       activeHandle: draggingAnchor,
-      activeSegment,
+      activeSegment, estimated,
       anchors: imageAnchors,
       contour: displayContour,
       fitToParent,
@@ -158,7 +160,7 @@ export const usePreviewCanvasEffect = ({
       workProfile: displayWorkProfile,
     });
   }, [
-    activeSegment,
+    activeSegment, estimated,
     canvasRef,
     fitToParent,
     redrawKey,
