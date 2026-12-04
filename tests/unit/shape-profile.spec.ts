@@ -42,3 +42,24 @@ test("only flags a materially different arc near the line / arc decision",async(
     expect(result.sections.some(s=>s.ambiguous)).toBe(uncertain);
   }
 });
+
+test("a colour boundary supports removing a shallow glaze bead, preserving the lip",async()=>{
+  const {correctGlaze}=await import("../../lab/openrouter/glaze");
+  const width=150,height=257,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++) for(let x=0;x<width;x++) data.fill(y<128?80:180,4*(width*y+x),4*(width*y+x)+3);
+  const xs=Array.from({length:129},(_,i)=>85+Math.max(0,12-i*2)+Math.max(0,3-Math.abs(64-i)));
+  const fitted=correctGlaze(xs,0,2,"right",{width,height,data} as ImageData);
+  expect(fitted[64]).toBe(85);
+  expect(fitted.slice(0,10)).toEqual(xs.slice(0,10));
+  data.fill(180);
+  expect(correctGlaze(xs,0,2,"right",{width,height,data} as ImageData)).toEqual(xs);
+});
+
+test("foot transition has matching tangents near the original corner",()=>{
+  const wall=profile(y=>60+0.07*y - Math.max(0,y-192)*0.85);
+  const fitted=recognizeProfile(wall);
+  const slopeJump=Math.abs(fitted[193].x-2*fitted[192].x+fitted[191].x);
+  expect(slopeJump).toBeLessThan(0.15);
+  expect(fitted[160].x).toBeCloseTo(wall[160].x,2);
+  expect(fitted[240].x).toBeCloseTo(wall[240].x,2);
+});

@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
 const ctx = canvas.getContext('2d');
 const status = byId('status');
-let photo, points = [], proposals = [], edges = null, side = "right", loading = false;
+let photo, points = [], edges = null, side = "right", loading = false;
 let imageRequest = 0;
 let editing = false, accepted = false, bends = [];
 let originals = [];
@@ -31,11 +31,9 @@ function guide() {
 }
 
 function controls() {
-  byId('expert').disabled = loading || !sections().length || editing || byId('controls').disabled;
-  byId('accept').disabled = loading || !points.length || editing || accepted || byId('controls').disabled;
-  byId('run').disabled = editing || loading || !photo || points.length < 2 || !byId('key').value.trim();
+  byId('expert').disabled = loading || !sections().length || editing;
+  byId('accept').disabled = loading || !points.length || editing || accepted;
   byId('side').disabled = loading || !edges;
-  byId('overlay').disabled = !proposals.length;
 }
 
 function line(path, color, dashed = false) {
@@ -48,11 +46,11 @@ function line(path, color, dashed = false) {
   ctx.stroke(); ctx.setLineDash([]);
 }
 
-function paint(showSuggestions = true) {
+function paint() {
   if (!photo) return;
   ctx.drawImage(photo,0,0,canvas.width,canvas.height);
   line(points,'#008875');
-  if (showSuggestions && !accepted) {
+  if (!accepted) {
     sections().forEach((part,i)=>{
       if (editing ? i===Number(byId('section').value) : part.ambiguous) {
         line(points.filter(p=>p[1]>=part.from && p[1]<=part.to),'#3765ad',!editing);
@@ -62,12 +60,9 @@ function paint(showSuggestions = true) {
   if (points.length === 1) {
     ctx.fillStyle = '#008875'; ctx.beginPath(); ctx.arc(...points[0],4,0,2*Math.PI); ctx.fill();
   }
-  if (showSuggestions && byId('overlay').checked) {
-    for (const {start,end} of proposals) line([points[start],points[end]],'#ffba32',true);
-  }
 }
 function resetResult() {
-  proposals = []; byId('cost').textContent=''; status.textContent = ''; byId('notes').replaceChildren(); controls(); paint();
+  status.textContent = ''; controls(); paint();
 }
 async function load(url) {
   const request = ++imageRequest;
@@ -138,49 +133,9 @@ async function recognize(request, seed) {
   } finally { if(request === imageRequest) { loading=false; controls(); } }
 }
 canvas.onclick = e => {
-  if (!photo || loading || editing || byId('controls').disabled) return;
+  if (!photo || loading || editing) return;
   const box=canvas.getBoundingClientRect();
   recognize(++imageRequest,{x:(e.clientX-box.left)*canvas.width/box.width,y:(e.clientY-box.top)*canvas.height/box.height});
 };
 byId('side').onclick = () => { side = side==='left'?'right':'left'; selectSide(); };
-byId('key').oninput = controls;
-byId('overlay').onchange = () => paint();
-
-byId('run').onclick = async () => {
-  if (byId('run').disabled || byId('controls').disabled) return;
-  byId('controls').disabled = true;
-  resetResult(); byId('cost').textContent=''; status.textContent='Modell prüft die Kante …';
-  paint(false);
-  const image = canvas.toDataURL('image/jpeg',0.85);
-  paint();
-  try {
-    const response = await fetch('/api/check', {
-      method:'POST', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(100000),
-      headers:{'Authorization':'Bearer '+byId('key').value.trim(),'Content-Type':'application/json'},
-      body:JSON.stringify({points,image})
-    });
-    const data = await response.json();
-    if (Number.isFinite(data.cost)) {
-      byId('cost').textContent = 'Dieser Aufruf: ' + new Intl.NumberFormat('de-DE', {
-        style:'currency',currency:'USD',maximumSignificantDigits:5
-      }).format(data.cost) + ' · ' + data.model;
-    } else {
-      byId('cost').textContent = 'Für diesen Aufruf liegt keine Kostenangabe vor.';
-    }
-    if (!response.ok) throw new Error(data.error || 'Der Testworker meldet HTTP '+response.status+'.');
-    const answer = data.answer;
-    let last = -1;
-    proposals = answer.abschnitte.map(({start,ende,grund})=>{
-      if(!Number.isInteger(start)||!Number.isInteger(ende)||start<0||start<last||ende>=points.length||ende-start<2||typeof grund!=='string')
-        throw new Error('Das Modell hat ungültige Kantenpunkte vorgeschlagen.');
-      last = ende; return {start,end:ende,grund};
-    });
-    status.textContent = answer.einschaetzung + (proposals.length ? ' Gelb gestrichelt zeigt die vorgeschlagene Gerade.' : ' Keine Änderung vorgeschlagen.');
-    for(const {grund} of proposals){ const li=document.createElement('li'); li.textContent=grund; byId('notes').append(li); }
-    byId('overlay').checked=true; paint();
-  } catch(error) {
-    status.textContent = error instanceof SyntaxError ? 'Die Modellantwort war kein lesbares JSON.' :
-      error.name==='TimeoutError' ? 'OpenRouter hat innerhalb von 90 Sekunden nicht geantwortet.' : error.message;
-  } finally { byId('controls').disabled = false; controls(); }
-};
 load('tasse.jpg');

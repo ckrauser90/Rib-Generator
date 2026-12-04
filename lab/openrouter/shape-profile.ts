@@ -1,6 +1,8 @@
 import { median, type Point } from "../../lib/contour-base";
 import { interpolateX } from "../../lib/edge-edit";
 
+import { correctGlaze } from "./glaze";
+
 type Section = { start: number; end: number; bend: number; arc: number; ambiguous: boolean };
 
 /** Estimate the local wall at the middle of a window. A majority of samples
@@ -45,7 +47,7 @@ function correctOutwardSteps(samples: number[], opposite: OppositeWall, top: num
 
 /** Fit continuous lines and quadratic arcs at the scale of the whole vessel.
  * A notch is a shared endpoint where the fitted flanks change direction. */
-export function assessProfile(points: Point[], opposite?: OppositeWall) {
+export function assessProfile(points: Point[], opposite?: OppositeWall, image?: ImageData) {
   if (points.length < 8) return {points, sections: []};
   const top = points[0].y;
   const height = points[points.length - 1].y - top;
@@ -55,7 +57,8 @@ export function assessProfile(points: Point[], opposite?: OppositeWall) {
   const count = Math.min(points.length, 129);
   const step = height / (count - 1);
   const raw = Array.from({length: count}, (_, i) => interpolateX(points, top + i * step));
-  const samples = opposite ? correctOutwardSteps(raw, opposite, top, step) : raw;
+  const wall = image && opposite ? correctGlaze(raw, top, step, opposite.side, image) : raw;
+  const samples = opposite ? correctOutwardSteps(wall, opposite, top, step) : wall;
   const tolerance = Math.max(0.65, height * 0.003);
   const x = samples.map((value, i) => {
     if (i < 2 || i >= count - 2) return value;
@@ -104,13 +107,40 @@ export function assessProfile(points: Point[], opposite?: OppositeWall) {
   const sections: Section[] = [];
   for (let end=count-1; end>0; end=previous[end].start) sections.push(previous[end]);
   sections.reverse();
+  function value(part: Section, row: number) {
+    const t = (row-part.start)/(part.end-part.start);
+    return x[part.start] + t*(x[part.end]-x[part.start]) + 4*t*(1-t)*part.bend;
+  }
+  function slope(part: Section, row: number) {
+    const span = part.end-part.start;
+    return (x[part.end]-x[part.start]+4*(1-2*(row-part.start)/span)*part.bend)/span;
+  }
+
+  // Join adjacent fitted pieces with a short cubic matching both tangents.
+  // Leave well-supported turning points (e.g. a groove between lobes) sharp.
+  const joins = sections.slice(1).map((right,i)=>{
+    const left=sections[i], center=right.start;
+    const turn = Math.abs(slope(right,center)-slope(left,center));
+    const radius=Math.min(count*0.045,(left.end-left.start)/2,(right.end-right.start)/2,
+      6*tolerance/Math.max(turn,0.001));
+    const reach=Math.max(1,Math.floor(radius));
+    const rise=x[center]-x[center-reach], fall=x[center+reach]-x[center];
+    if(rise*fall<0 && Math.min(Math.abs(rise),Math.abs(fall))>tolerance) return null;
+    const a=center-radius,b=center+radius;
+    return {a,b,start:value(left,a),end:value(right,b),m0:slope(left,a),m1:slope(right,b)};
+  });
   let active = 0;
   const fitted = points.map(({y}) => {
-    const row = (y-top)/step;
-    while (active+1 < sections.length && row > sections[active].end) active++;
-    const {start,end,bend} = sections[active];
-    const t = Math.max(0,Math.min(1,(row-start)/(end-start)));
-    return {y,x:x[start]+t*(x[end]-x[start])+4*t*(1-t)*bend};
+    const row=(y-top)/step;
+    while(active+1<sections.length && row>sections[active].end) active++;
+    for(const join of [joins[active-1],joins[active]]) {
+      if(!join || row<join.a || row>join.b) continue;
+      const span=join.b-join.a,t=(row-join.a)/span,u=1-t;
+      const x=u*u*(1+2*t)*join.start+t*t*(3-2*t)*join.end+
+        span*t*u*(u*join.m0-t*join.m1);
+      return {y,x};
+    }
+    return {y,x:value(sections[active],row)};
   });
   return {points:fitted, sections:sections.map(section=>({
     from:top+step*section.start, to:top+step*section.end,

@@ -16,13 +16,14 @@ export async function detect(canvas: HTMLCanvasElement, seed = getAutoPromptPoin
   raster.height = mask.height;
   const context = raster.getContext("2d")!;
   context.drawImage(canvas, 0, 0, raster.width, raster.height);
+  const pixels = context.getImageData(0, 0, mask.width, mask.height);
   const profile = deriveNormalizedProfileFromMask(mask.binaryMask, mask.width, mask.height, {
     smoothPasses: 1, cropBottomRatio: 0.04, seedPoint: {x: point.x * mask.width, y: point.y * mask.height},
-  }, context.getImageData(0, 0, mask.width, mask.height), mask.confidence);
+  }, pixels, mask.confidence);
   const edge = (side: "left" | "right") => {
     const fit = assessProfile(
       side === "left" ? profile.leftWorkProfile : profile.rightWorkProfile,
-      {points: side === "left" ? profile.rightWorkProfile : profile.leftWorkProfile, side},
+      {points: side === "left" ? profile.rightWorkProfile : profile.leftWorkProfile, side}, pixels,
     );
     const sx = canvas.width / mask.width, sy = canvas.height / mask.height;
     return {

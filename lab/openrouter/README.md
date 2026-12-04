@@ -1,19 +1,15 @@
-# KI-Konturtest
+# Konturlabor
 
-Separater Cloudflare Worker für einen Bildvergleich. Bei der Beispieltasse und bei eigenen Fotos ermittelt MediaPipe die Maske ab der Bildmitte. Die Profilberechnung und die Seitenwahl verwenden die Funktionen des Generators. Ein Tipp ins Gefäß setzt den Erkennungspunkt neu. „Andere Seite“ wechselt die Arbeitskante. „Einmal mit KI prüfen“ sendet das verkleinerte JPEG mit eingezeichneter Kante und deren Punktkoordinaten an OpenRouter. Das Modell kann begründete gerade Ersatzabschnitte vorschlagen. Die gelbe Überlagerung lässt sich ausblenden.
+Die Testseite ermittelt beim Laden eines Gefäßfotos die Arbeitskante im Browser. „Andere Seite“ wechselt die Gefäßwand. Im Profi-Modus lassen sich einzelne Abschnitte anpassen. „Passt, weiter“ bestätigt das Profil für diesen Versuch.
+
+Die Erkennung passt Geraden und Bögen an das Wandprofil an. Kurze Übergangskurven verbinden benachbarte Abschnitte mit passenden Tangenten. Bei ausgeprägten Richtungswechseln zwischen zwei Flanken bleibt die Spitze erhalten. Ein Farbwechsel im Gefäßinneren kann die Korrektur eines kleinen nach außen gerichteten Ausschlags stützen, wenn die Wand oberhalb und unterhalb gut zusammenpasst.
 
 ## Bereitstellen
 
-Im Repository-Stamm mit installiertem Projektpaket und einem angemeldeten Cloudflare-Konto ausführen:
+Im Repository-Stamm mit installierten Projektabhängigkeiten und angemeldetem Cloudflare-Konto:
 
 ```sh
 npx wrangler deploy --config lab/openrouter/wrangler.jsonc
-npx wrangler secret put OPENROUTER_API_KEY --config lab/openrouter/wrangler.jsonc
-npx wrangler secret put TEST_PASSWORD --config lab/openrouter/wrangler.jsonc
 ```
 
-Die beiden Werte auf Nachfrage eingeben. Alternativ im Dashboard unter Workers & Pages → rib-kontur-labor → Settings → Variables and Secrets jeweils als **Secret** hinzufügen. TEST_PASSWORD ist ein eigenes langes Testpasswort für die Seite. OPENROUTER_API_KEY ist der auf openrouter.ai angelegte Schlüssel. Ein eigenes Ausgabenlimit am OpenRouter-Schlüssel begrenzt das Testbudget. Ohne beide Secrets meldet die API „Dem Testworker fehlen die Secrets“.
-
-Die von Wrangler ausgegebene Worker-Adresse öffnet direkt die Testseite. Ein Klick erzeugt höchstens eine Anfrage ohne automatische Wiederholung. Anbieter und Modell werden in wrangler.jsonc festgelegt. Die Oberfläche zeigt den zurückgemeldeten Betrag aus usage.cost in USD. Fehlt der Betrag, bleibt er als unbekannt gekennzeichnet.
-
-Zum Beenden den Worker rib-kontur-labor im Cloudflare-Konto löschen und den Testschlüssel bei OpenRouter widerrufen. Der Versuch ist vollständig in diesem Ordner enthalten.
+Der Worker heißt rib-kontur-labor. Die Testoberfläche läuft ohne Testpasswort und arbeitet lokal. Der separate API-Endpunkt aus dem OpenRouter-Versuch ist weiterhin durch seine Secrets geschützt.
