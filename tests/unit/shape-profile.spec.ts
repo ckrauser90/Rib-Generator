@@ -63,3 +63,23 @@ test("foot transition has matching tangents near the original corner",()=>{
   expect(fitted[160].x).toBeCloseTo(wall[160].x,2);
   expect(fitted[240].x).toBeCloseTo(wall[240].x,2);
 });
+
+test("a thin glaze layer ending on a curved wall has a continuous transition",async()=>{
+  const {correctGlaze}=await import("../../lib/vessel-profile/glaze");
+  const width=180,height=257,data=new Uint8ClampedArray(width*height*4);
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++)
+    data.fill(y<128?95:170,4*(width*y+x),4*(width*y+x)+3);
+  const image={width,height,data} as ImageData;
+  for(const sign of [-1,1]){
+    const wall=(i:number)=>90+sign*(.10*i-.0008*(i-64)**2);
+    const xs=Array.from({length:129},(_,i)=>wall(i)+(i<64?sign*2.7:0));
+    const side=sign===1?"right":"left";
+    const smooth=correctGlaze(xs,0,2,side,image);
+    const jump=(v:number[])=>Math.max(...v.slice(53,76).map((_,k)=>Math.abs(v[k+54]-2*v[k+53]+v[k+52])));
+    expect(jump(smooth)).toBeLessThan(.25);
+    expect(smooth.slice(0,51)).toEqual(xs.slice(0,51));
+    expect(smooth.slice(78)).toEqual(xs.slice(78));
+    const ledge=xs.map((x,i)=>x+(i<64?sign*10:0));
+    expect(correctGlaze(ledge,0,2,side,image)).toEqual(ledge);
+  }
+});

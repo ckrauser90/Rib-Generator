@@ -28,5 +28,28 @@ export function correctGlaze(xs: number[], top: number, step: number, side: 'lef
     if(Math.hypot(...above.map((v,k)=>v-below[k]))<35) continue;
     result[i]=baseline;
   }
+  // A coating can end in a single shallow step: the two flanks then have
+  // similar directions but their extrapolations miss by the coating thickness.
+  for (let i=2*radius; i<xs.length-2*radius; i++) {
+    const a=i-radius, b=i+radius;
+    const before=(xs[a]-xs[a-radius])/radius;
+    const after=(xs[b+radius]-xs[b])/radius;
+    const offset=xs[b]-after*radius-(xs[a]+before*radius);
+    if (Math.abs(offset)<1.5*tolerance || Math.abs(offset)>height*.018) continue;
+    if (Math.abs(before-after)*radius>Math.abs(offset)*.65) continue;
+    // Require one local step in the same direction. Ridges and grooves
+    // return towards the same baseline on the other side.
+    const local=xs[i+1]-xs[i-1]-(before+after);
+    if (local/offset<.65 || local/offset>1.35) continue;
+    const above=colour(a), below=colour(b);
+    if (Math.hypot(...above.map((v,k)=>v-below[k]))<35) continue;
+    const span=b-a;
+    for (let j=a+1; j<b; j++) {
+      const t=(j-a)/span, u=1-t;
+      result[j]=u*u*(1+2*t)*xs[a]+t*t*(3-2*t)*xs[b]
+        +span*t*u*(u*before-t*after);
+    }
+    i=b;
+  }
   return result;
 }
