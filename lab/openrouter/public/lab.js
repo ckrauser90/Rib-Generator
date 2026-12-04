@@ -1,4 +1,4 @@
-import {detect} from './runtime/detect.js';
+import {detect,relocateEndpoint} from './runtime/detect.js';
 
 const byId = id => document.getElementById(id);
 const canvas = document.querySelector('canvas');
@@ -6,11 +6,12 @@ const ctx = canvas.getContext('2d');
 const status = byId('status');
 let photo, points = [], edges = null, side = "right", loading = false;
 let imageRequest = 0;
+let placing = null;
 let editing = false, accepted = false, bends = [];
 let originals = [];
 const sections = () => edges?.[side].sections ?? [];
 function closeEditor() {
-  editing=false; byId('editor').hidden=true;
+  placing=null; editing=false; byId('editor').hidden=true;
 }
 function redrawProfile() {
   let index=0;
@@ -24,15 +25,20 @@ function redrawProfile() {
   });
 }
 function guide() {
-  byId('guide').textContent = editing ? 'Blau markiert den gewählten Abschnitt.' :
+  byId('guide').textContent = placing ? (placing==='start'?'Tippe im Foto auf den gewünschten Start am Gefäßrand.':'Tippe im Foto auf das gewünschte Ende am Fuß.') : editing ? 'Blau markiert den gewählten Abschnitt.' :
     accepted ? 'Arbeitskante für diese Probe bestätigt.' :
     sections().some(s=>s.ambiguous) ? 'Im blau markierten Abschnitt passen Gerade und Bogen ähnlich gut.' :
     'Grün zeigt die vorgeschlagene Arbeitskante.';
 }
 
 function controls() {
-  byId('expert').disabled = loading || !sections().length || editing;
-  byId('accept').disabled = loading || !points.length || editing || accepted;
+  for(const name of ['start','end']){
+    byId(name).disabled=loading || editing || points.length<3;
+    byId(name).setAttribute('aria-pressed',String(placing===name));
+  }
+  byId('undoTip').hidden=!edges?.[side].prior || editing || loading || !!placing;
+  byId('expert').disabled = loading || !sections().length || editing || !!placing;
+  byId('accept').disabled = loading || !points.length || editing || accepted || !!placing;
   byId('side').disabled = loading || !edges;
 }
 
@@ -57,8 +63,18 @@ function paint() {
       }
     });
   }
-  if (points.length === 1) {
-    ctx.fillStyle = '#008875'; ctx.beginPath(); ctx.arc(...points[0],4,0,2*Math.PI); ctx.fill();
+  if(points.length>=2){
+    for(const [name,p] of [['start',points[0]],['end',points.at(-1)]]){
+      const size=canvas.width/Math.max(1,canvas.clientWidth);
+      ctx.beginPath();ctx.arc(p[0],p[1],5*size,0,2*Math.PI);
+      ctx.fillStyle=placing===name?'#ffbf45':'#008875';ctx.fill();
+      ctx.strokeStyle='white';ctx.lineWidth=2*size;ctx.stroke();
+      ctx.font='bold '+(13*size)+'px system-ui';ctx.textAlign=p[0]>canvas.width/2?'right':'left';
+      const x=p[0]+(p[0]>canvas.width/2?-9:9)*size;
+      const y=Math.min(canvas.height-2*size,Math.max(14*size,p[1]+4*size));
+      const label=name==='start'?'Start':'Ende';
+      ctx.strokeText(label,x,y);ctx.fillStyle='#15382b';ctx.fillText(label,x,y);
+    }
   }
 }
 function resetResult() {
@@ -135,7 +151,26 @@ async function recognize(request, seed) {
 canvas.onclick = e => {
   if (!photo || loading || editing) return;
   const box=canvas.getBoundingClientRect();
-  recognize(++imageRequest,{x:(e.clientX-box.left)*canvas.width/box.width,y:(e.clientY-box.top)*canvas.height/box.height});
+  const x=Math.max(0,Math.min(canvas.width-1,(e.clientX-box.left)*canvas.width/box.width));
+  const y=Math.max(0,Math.min(canvas.height-1,(e.clientY-box.top)*canvas.height/box.height));
+  if(placing){
+    ctx.drawImage(photo,0,0,canvas.width,canvas.height);
+    try {
+      const current=edges[side];
+      const parts=sections().map((part,i)=>({...part,bend:bends[i]}));
+      const next=relocateEndpoint(ctx.getImageData(0,0,canvas.width,canvas.height),points,parts,side,placing,[x,y]);
+      const {prior,...snapshot}=current;
+      edges[side]={...next,prior:snapshot};
+      selectSide();
+    } catch(error){status.textContent=error.message;paint();}
+    return;
+  }
+  recognize(++imageRequest,{x,y});
 };
 byId('side').onclick = () => { side = side==='left'?'right':'left'; selectSide(); };
 load('tasse.jpg');
+
+for(const name of ['start','end']) byId(name).onclick=()=>{
+  placing=placing===name?null:name; guide();resetResult();
+};
+byId('undoTip').onclick=()=>{edges[side]=edges[side].prior;selectSide();};

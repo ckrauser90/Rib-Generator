@@ -4,3 +4,4 @@ main{max-width:980px;margin:auto;padding:20px}h1{font:500 clamp(30px,5vw,46px) G
 fieldset{border:1px solid #bcc5b8;border-radius:12px;padding:14px}label{display:block;margin:10px 0}label input:not([type=checkbox]){width:100%;display:block}
 input,button{font:inherit;padding:8px}button{border:1px solid #647767;border-radius:8px;background:#fff;color:#213b32;cursor:pointer}button:disabled{opacity:.5}#accept{color:white;background:#23533f}fieldset p,#guide{font-size:.92rem}
 @media(max-width:680px){.columns{grid-template-columns:1fr}main{padding:14px}}
+button[aria-pressed=true]{background:#23533f;color:white}

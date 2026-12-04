@@ -3,10 +3,11 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Konturlabor · Rib-Generator</title>
 <link rel="stylesheet" href="lab.css"><script type="module" src="lab.js"></script>
-<main><header>Rib-Generator · Versuch</header><h1>Arbeitskante prüfen</h1>
+<main><header>Rib-Generator · Versuch</header><h1>Arbeitskante festlegen</h1>
 
 <div class="columns"><section><canvas aria-label="Foto mit eingezeichneter Arbeitskante"></canvas>
-<p id="guide">Konturerkennung wird geladen …</p>
+<div><button id="start" disabled>Start</button> <button id="end" disabled>Ende</button> <button id="undoTip" hidden>Punkt zurücknehmen</button></div>
+<p id="guide" aria-live="polite">Konturerkennung wird geladen …</p>
 <button id="accept" disabled>Passt, weiter</button> <button id="expert" disabled>Im Profi-Modus anpassen</button>
 <fieldset id="editor" hidden><legend>Abschnitt anpassen</legend>
 <label>Abschnitt <select id="section"></select></label>

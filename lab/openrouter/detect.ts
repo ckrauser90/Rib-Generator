@@ -34,3 +34,5 @@ export async function detect(canvas: HTMLCanvasElement, seed = getAutoPromptPoin
   return {left: edge("left"), right: edge("right"),
     side: suggestWorkProfileSide(profile.leftWorkProfile, profile.rightWorkProfile) ?? "right"};
 }
+
+export { relocateEndpoint } from "./endpoint";
