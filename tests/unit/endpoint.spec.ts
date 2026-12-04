@@ -77,3 +77,20 @@ test("three rim clicks keep the wall and the recessed neck below a short join",(
     }
   }
 });
+
+test("an estimated foot leaves a rounded wall along its tangent on both sides",()=>{
+  const width=220,height=300;
+  const image={width,height,data:new Uint8ClampedArray(width*height*4)} as ImageData;
+  for(const sign of [-1,1]){
+    const points=Array.from({length:220},(_,i)=>[110+sign*(25-.002*(i-90)**2),i+10]);
+    const target=[110-sign*28,248];
+    const out=relocateEndpoint(image,points,[],sign===1?"right":"left","end",target);
+    const join=out.points.findIndex(p=>p[1]===out.sections[0].from);
+    const [before,anchor,after]=out.points.slice(join-1,join+2);
+    const slope=(a:number[],b:number[])=>(b[0]-a[0])/(b[1]-a[1]);
+    expect(slope(anchor,after)).toBeCloseTo(slope(before,anchor),5);
+    expect(out.points.slice(0,join+1)).toEqual(points.slice(0,join+1));
+    expect(out.points.at(-1)).toEqual(target);
+    expect(out.points.slice(join+1).every((p,i)=>sign*(p[0]-out.points[join+i][0])<=0)).toBe(true);
+  }
+});

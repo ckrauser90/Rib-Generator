@@ -167,14 +167,29 @@ export function relocateEndpoint(image:ImageData, points:XY[], sections:Section[
   });
   const weak=backed/path.length<.35;
   const selected=weak?baseline:path;
-  if(!isEnd) selected.reverse();
   const fit=assessProfile(selected);
   const patch=fit.points.map(p=>[Math.max(0,Math.min(image.width-1,p.x)),p.y]);
-  patch[isEnd?0:patch.length-1]=anchor;
-  patch[isEnd?patch.length-1:0]=target;
-  const keep=ordered.slice(0,join);
-  const retained=clipSections(sections,anchor[1],isEnd);
+  patch[0]=anchor;
+  patch[patch.length-1]=target;
+
+  // Match the incoming wall for the first sample, then blend into the fitted
+  // foot with zero change in slope at the far end of this short window.
+  const previous=ordered[join-1];
+  if(previous && anchor[1]>previous[1] && patch.length>=4){
+    const incoming=(anchor[0]-previous[0])/(anchor[1]-previous[1]);
+    const stop=Math.min(fit.sections[0]?.to ?? target[1],target[1],anchor[1]+Math.min(18,height*.045));
+    const firstY=patch[1][1];
+    if(stop>firstY){
+      for(let i=1;i<patch.length && patch[i][1]<stop;i++){
+        const [x,y]=patch[i];
+        const t=(y-firstY)/(stop-firstY);
+        const weight=t*t*(3-2*t);
+        const tangent=anchor[0]+incoming*(y-anchor[1]);
+        patch[i][0]=Math.max(0,Math.min(image.width-1,tangent+(x-tangent)*weight));
+      }
+    }
+  }
+  const retained=clipSections(sections,anchor[1],true);
   const parts:Section[]=fit.sections.map(s=>({...s,estimated:estimated||weak}));
-  return {points:isEnd?keep.concat(patch):patch.concat(keep.reverse()),
-    sections:isEnd?retained.concat(parts):parts.concat(retained)};
+  return {points:ordered.slice(0,join).concat(patch),sections:retained.concat(parts)};
 }
