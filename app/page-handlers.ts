@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { correctEndpoints } from "./endpoint-correction";
 import { stlFileName } from "./stl-file-name";
 import type {
   ChangeEvent,
@@ -20,7 +21,6 @@ import {
 } from "../lib/contour";
 import { getRasterSize, type RasterSource } from "../lib/perspective";
 import {
-  anchorsToOverride,
   getClosestProfilePointToPoint,
   mapGestureToImagePoint,
   moveDraftAnchorOverride,
@@ -60,6 +60,7 @@ import {
 import { loadImageFromUrl } from "./preview-canvas";
 
 type UsePageHandlersOptions = {
+  automaticBase: Point[] | null;
   anchorEditMode: boolean;
   anchorsConfirmed: AnchorConfirmationState;
   applyUploadedImageState: (nextState: {
@@ -120,6 +121,7 @@ type UsePageHandlersOptions = {
 };
 
 export const usePageHandlers = ({
+  automaticBase,
   anchorEditMode,
   anchorsConfirmed,
   applyUploadedImageState,
@@ -177,6 +179,7 @@ export const usePageHandlers = ({
   // Guards against a click event firing immediately after a pointer drag ends.
   // Browsers synthesize a click on pointerup even when the pointer moved significantly.
   const lastDragEndTimeRef = useRef(0);
+  const lastPointer = useRef<Point | null>(null);
   const dragMovedRef = useRef(false);
 
   const uploadSequence = useRef(0);
@@ -300,6 +303,7 @@ export const usePageHandlers = ({
 
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
+    lastPointer.current = null;
     dragMovedRef.current = false;
     setDraggingAnchor(handle);
     setLensPoint(handle === "top" ? imageAnchors?.top ?? null : imageAnchors?.bottom ?? null);
@@ -313,6 +317,7 @@ export const usePageHandlers = ({
 
     event.preventDefault();
     const point = mapGestureToImagePoint(event, canvasRef.current, sourceRaster);
+    lastPointer.current = point;
     const snappedPoint = getClosestProfilePointToPoint(workProfile, point);
 
     if (!snappedPoint) return;
@@ -329,7 +334,7 @@ export const usePageHandlers = ({
       });
       return nextState;
     });
-    setLensPoint(snappedPoint);
+    setLensPoint(automaticBase ? point : snappedPoint);
   };
 
   const finishAnchorDrag = (event?: PointerEvent<HTMLCanvasElement>) => {
@@ -341,17 +346,31 @@ export const usePageHandlers = ({
       lastDragEndTimeRef.current = Date.now();
     }
 
-    const liveOverride = anchorsToOverride(imageAnchors);
-    if (liveOverride) {
-      setDraftAnchorOverrides((previous) => ({
-        ...previous,
-        [workProfileSide]: liveOverride,
-      }));
+    let message: string = pageText.anchorDraftMoved;
+    if (lastPointer.current && sourceRaster && automaticBase?.length && currentDraftAnchorOverride) {
+      const draft = currentDraftAnchorOverride;
+      const previous = draft.correction?.base === automaticBase ? draft.correction : undefined;
+      const size = getRasterSize(sourceRaster);
+      const gap = Math.max(6, (workProfile[workProfile.length-1].y-workProfile[0].y)*.04);
+      const top = draggingAnchor === "top";
+      const pointer = lastPointer.current;
+      const target = {x: Math.max(0, Math.min(size.width-1, pointer.x)), y: top
+        ? Math.max(0, Math.min(pointer.y, draft.bottomY-gap))
+        : Math.min(size.height-1, Math.max(pointer.y, draft.topY+gap))};
+      try {
+        const correction = correctEndpoints(sourceRaster, automaticBase, workProfileSide,
+          top ? target : previous?.top, top ? previous?.bottom : target);
+        setDraftAnchorOverrides(state => ({...state, [workProfileSide]: {
+          ...draft, [top ? "topY" : "bottomY"]: target.y, correction,
+        }}));
+      } catch (error) {
+        message = error instanceof Error ? error.message : "Endpunkt konnte nicht gesetzt werden.";
+      }
     }
-
+    lastPointer.current = null;
     setDraggingAnchor(null);
     setLensPoint(null);
-    setStatus(pageText.anchorDraftMoved);
+    setStatus(message);
   };
 
   const resetCurrentAnchors = () => {

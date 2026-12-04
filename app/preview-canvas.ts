@@ -20,6 +20,7 @@ type DrawPreviewOptions = {
   workProfile: Point[];
   /** Abschnitt zwischen Start und Ende, kräftig hervorgehoben (einfacher Ablauf). */
   activeSegment?: Point[];
+  estimated?: {from:number; to:number}[];
   /** Bild in Breite und Höhe des Elternelements einpassen statt nur in die Breite. */
   fitToParent?: boolean;
 };
@@ -206,7 +207,7 @@ export const drawPreview = (
     pulseAnchors,
     showPromptPoint,
     workProfile,
-    activeSegment,
+    activeSegment, estimated,
     fitToParent = false,
   }: DrawPreviewOptions,
 ) => {
@@ -294,6 +295,24 @@ export const drawPreview = (
     context.lineWidth = 5;
     traceSegment();
     context.stroke();
+  }
+
+  if (estimated?.length) {
+    context.save();
+    context.strokeStyle = "#3765ad";
+    context.lineWidth = 3;
+    context.setLineDash([6, 5]);
+    for (const {from,to} of estimated) {
+      context.beginPath();
+      const segment = (activeSegment ?? workProfile).filter(p => p.y >= from && p.y <= to);
+      segment.forEach((p,i) => {
+        const x=p.x*width/imageWidth, y=p.y*height/imageHeight;
+        if (i===0) context.moveTo(x,y);
+        else context.lineTo(x,y);
+      });
+      context.stroke();
+    }
+    context.restore();
   }
 
   if (anchors) {

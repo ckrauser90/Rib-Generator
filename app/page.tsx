@@ -210,6 +210,9 @@ export default function Home() {
     [mobileSheetOpen],
   );
 
+  const selectedBase = workProfileSide === "left" ? leftWorkProfile : rightWorkProfile;
+  const selectedOverride = (anchorEditMode && draftAnchorOverrides[workProfileSide]) || manualAnchorOverrides[workProfileSide];
+  const correction = selectedOverride?.correction?.base === selectedBase ? selectedOverride.correction : undefined;
   const {
     applyDetectedGeometryState,
     applyToolGeometryState,
@@ -282,12 +285,12 @@ export default function Home() {
     curveSmoothing,
     draftAnchorOverrides,
     draggingAnchor,
-    leftWorkProfile,
+    leftWorkProfile: workProfileSide === "left" && correction ? correction.points : leftWorkProfile,
     lensPoint,
     manualAnchorOverrides,
     markerConfirmed,
     promptPoint,
-    rightWorkProfile,
+    rightWorkProfile: workProfileSide === "right" && correction ? correction.points : rightWorkProfile,
     segmenting,
     sourceRaster,
     status,
@@ -305,6 +308,7 @@ export default function Home() {
     [displayWorkProfile, imageAnchors, mode],
   );
   usePreviewCanvasEffect({
+    estimated: correction?.estimated,
     activeSegment: mode === "easy" && !anchorEditMode && photoEdge.length ? photoEdge : easyActiveSegment,
     canvasRef,
     displayContour,
@@ -399,6 +403,7 @@ export default function Home() {
     retargetPrompt,
     selectSide,
   } = usePageHandlers({
+    automaticBase: manualActive ? null : selectedBase,
     anchorEditMode,
     anchorsConfirmed,
     applyUploadedImageState,
