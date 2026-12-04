@@ -52,3 +52,28 @@ test("an unsupported foot is marked as estimated and follows a single smooth tur
   expect(result.points.at(-1)).toEqual([68,155]);
   expect(result.points.every((p,i)=>!i || p[0]<=result.points[i-1][0]+0.01)).toBe(true);
 });
+
+test("three rim clicks keep the wall and the recessed neck below a short join",()=>{
+  const width=180,height=520;
+  for(const neck of [false,true]){
+    const wall=(y:number)=>100+.035*(y-25)-(neck?8*Math.exp(-((y-104)**2)/240):0);
+    const points=Array.from({length:451},(_,i)=>[wall(i+25),i+25]);
+    const data=new Uint8ClampedArray(width*height*4);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const tone=x>wall(y)?145:y<93?180:215;
+      data.fill(tone,4*(width*y+x),4*(width*y+x)+3);
+    }
+    for(const dx of [-5,-8,-11]){
+      const target=[wall(30)+dx,30];
+      const out=relocateEndpoint({width,height,data} as ImageData,points,[],"right","start",target);
+      expect(out.points.filter(p=>p[1]>=48)).toEqual(points.filter(p=>p[1]>=48));
+      if(dx===-5) continue; // Within the existing snap tolerance.
+      expect(out.points[0]).toEqual(target);
+      const rim=out.points.filter(p=>p[1]<=48);
+      const increments=rim.slice(1).map(([x],i)=>x-rim[i][0]);
+      expect(Math.min(...increments)).toBeGreaterThan(0);
+      const join=rim.findIndex(p=>p[1]===out.sections[0].to);
+      expect(Math.abs(increments[join-1]-increments[join])).toBeLessThan(.06);
+    }
+  }
+});

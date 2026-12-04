@@ -22,6 +22,36 @@ function clipSections(sections:Section[], y:number, keepAbove:boolean) {
   });
 }
 
+// Keep the confirmed wall below the first locally supported join. A quadratic
+// can meet its tangent without introducing an oscillation near the rim.
+function connectStart(image:ImageData, points:XY[], sections:Section[], target:XY, outward:number) {
+  const height=points[points.length-1][1]-points[0][1];
+  const depth=Math.max(3,Math.min(24,height*.035));
+  const top=Math.max(target[1],points[0][1]);
+  const first=points.findIndex(p=>p[1]>=top+depth);
+  let join=first<0?points.length-1:first;
+  for(let i=join;i+2<points.length && points[i][1]<=top+2*depth;i++){
+    const supported=points.slice(i,i+3).every(([x,y])=>{
+      const outside=colour(image,x+3*outward,y);
+      return difference(colour(image,x-3*outward,y),outside)>
+        8+difference(outside,colour(image,x+7*outward,y));
+    });
+    if(supported){join=i;break;}
+  }
+  const [x,y]=points[join], span=y-target[1];
+  const neighbor=points[join+1] ?? points[join-1];
+  const slope=(neighbor[0]-x)/(neighbor[1]-y || 1);
+  const chord=x-target[0];
+  const bend=(chord-slope*span)/4;
+  const count=Math.ceil(span);
+  const patch=Array.from({length:count},(_,i)=>{
+    const t=i/count;
+    return [Math.max(0,Math.min(image.width-1,target[0]+chord*t+4*bend*t*(1-t))),target[1]+span*t];
+  });
+  const part={from:target[1],to:y,bend,arc:bend,estimated:true,ambiguous:false};
+  return {points:patch.concat(points.slice(join)),sections:[part,...clipSections(sections,y,false)]};
+}
+
 /** Follow the outside boundary from a locally supported point to the selected
  * tip. A strong decorative stripe has ceramic on its far side and incurs a
  * background mismatch even when its immediate contrast is high. */
@@ -44,6 +74,7 @@ export function relocateEndpoint(image:ImageData, points:XY[], sections:Section[
       return {points:isEnd?[...kept,tip]:[tip,...kept],sections:clipSections(sections,tip[1],isEnd)};
     }
   }
+  if(!isEnd) return connectStart(image,points,sections,target,outward);
   const radius=Math.min(48,Math.max(6,Math.round(height*.06)));
   const span=Math.min(height,Math.abs(target[1]-first[1]));
   const limit=direction*(target[1]-first[1]);
