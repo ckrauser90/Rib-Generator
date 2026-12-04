@@ -1,0 +1,7 @@
+*{box-sizing:border-box}body{margin:0;background:#f6f3eb;color:#213b32;font:16px/1.45 system-ui,sans-serif}
+main{max-width:980px;margin:auto;padding:20px}h1{font:500 clamp(30px,5vw,46px) Georgia,serif;margin:8px 0}
+.columns{display:grid;grid-template-columns:1.4fr 1fr;gap:22px}canvas{display:block;width:100%;height:auto;background:#e6e2d7;border-radius:12px;touch-action:manipulation}
+fieldset{border:1px solid #bcc5b8;border-radius:12px;padding:14px}label{display:block;margin:10px 0}label input:not([type=checkbox]){width:100%;display:block}
+input,button{font:inherit;padding:8px}button{border:1px solid #647767;border-radius:8px;background:#fff;color:#213b32;cursor:pointer}button:disabled{opacity:.5}#accept{color:white;background:#23533f}fieldset p,#guide{font-size:.92rem}
+@media(max-width:680px){.columns{grid-template-columns:1fr}main{padding:14px}}
+button[aria-pressed=true]{background:#23533f;color:white}
