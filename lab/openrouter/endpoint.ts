@@ -2,7 +2,7 @@ import { assessProfile } from "./shape-profile";
 
 type XY = number[];
 type Pixel = [number, number, number];
-type Section = {from:number; to:number; ambiguous:boolean; bend:number; arc:number};
+type Section = {estimated?:boolean; from:number; to:number; ambiguous:boolean; bend:number; arc:number};
 
 function colour(image:ImageData,x:number,y:number):Pixel {
   const col=Math.max(0, Math.min(image.width-1,Math.round(x)));
@@ -11,6 +11,16 @@ function colour(image:ImageData,x:number,y:number):Pixel {
   return [image.data[i],image.data[i+1],image.data[i+2]];
 }
 const difference=(a:Pixel,b:Pixel)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+
+function clipSections(sections:Section[], y:number, keepAbove:boolean) {
+  return sections.flatMap(s=>{
+    const from=keepAbove?s.from:Math.max(s.from,y);
+    const to=keepAbove?Math.min(s.to,y):s.to;
+    if(to<=from) return [];
+    const scale=((to-from)/(s.to-s.from))**2;
+    return [{...s,from,to,bend:s.bend*scale,arc:s.arc*scale}];
+  });
+}
 
 /** Follow the outside boundary from a locally supported point to the selected
  * tip. A strong decorative stripe has ceramic on its far side and incurs a
@@ -22,6 +32,18 @@ export function relocateEndpoint(image:ImageData, points:XY[], sections:Section[
   const first=ordered[0], last=ordered[ordered.length-1];
   const height=Math.abs(last[1]-first[1]);
   if ((target[1]-first[1])*direction < 4) throw new Error("Start muss oberhalb von Ende liegen. Bitte den Punkt erneut setzen.");
+  // Within touch tolerance, trim the confirmed curve exactly at the chosen height.
+  const next=points.findIndex(p=>p[1]>=target[1]);
+  if(next>=0 && target[1]>=points[0][1]){
+    const b=points[next],a=points[Math.max(0,next-1)];
+    const fraction=(target[1]-a[1])/(b[1]-a[1] || 1);
+    const x=a[0]+fraction*(b[0]-a[0]);
+    if(Math.abs(x-target[0])<=Math.max(2,Math.min(10,height*.014))){
+      const tip=[x,target[1]];
+      const kept=points.filter(p=>isEnd?p[1]<tip[1]:p[1]>tip[1]);
+      return {points:isEnd?[...kept,tip]:[tip,...kept],sections:clipSections(sections,tip[1],isEnd)};
+    }
+  }
   const radius=Math.min(48,Math.max(6,Math.round(height*.06)));
   const span=Math.min(height,Math.abs(target[1]-first[1]));
   const limit=direction*(target[1]-first[1]);
@@ -31,11 +53,11 @@ export function relocateEndpoint(image:ImageData, points:XY[], sections:Section[
   for(let i=0;i<ordered.length-1;i++){
     const [x,y]=ordered[i], progress=(y-first[1])*direction;
     const remaining=span-progress;
-    if(remaining<span*.19 || remaining>span*.40 || limit-progress<3) continue;
+    if(remaining<span*.12 || remaining>span*.40 || limit-progress<3) continue;
     const inside=colour(image,x-4*outward,y), outside=colour(image,x+4*outward,y);
     const far=colour(image,x+radius*outward,y);
     const score=Math.min(1,difference(inside,outside)/65)-Math.min(1,difference(outside,far)/65)
-      -Math.abs(remaining/span-.29);
+      -2*Math.abs(remaining/span-.21);
     if(score>best){best=score;join=i;}
   }
   const anchor=ordered[join], dy=target[1]-anchor[1];
@@ -62,24 +84,66 @@ export function relocateEndpoint(image:ImageData, points:XY[], sections:Section[
     costs=next;
   }
   let col=radius;
-  const path=[];
+  const path: {x:number;y:number}[]=[];
   for(let row=steps;row>=0;row--){
     path.push({x:xAt(row,col),y:anchor[1]+dy*row/steps});
     col=parents[row*band+col];
   }
-  if(isEnd) path.reverse();
-  const fit=assessProfile(path);
+  // Compare image evidence with a single smooth continuation of the intact wall.
+  const tangentPoint=ordered.slice(0,join).reverse().find(p=>Math.abs(p[1]-anchor[1])>=Math.max(2,height*.018));
+  const chord=(target[0]-anchor[0])/dy;
+  const slope=tangentPoint?(anchor[0]-tangentPoint[0])/(anchor[1]-tangentPoint[1]):chord;
+  const bend=Math.max(-radius,Math.min(radius,(slope-chord)*dy/4));
+  function support(x:number,y:number,far:Pixel){
+    const inner=colour(image,x-3*outward,y),outer=colour(image,x+3*outward,y);
+    return Math.min(1,difference(inner,outer)/55)-Math.min(1,difference(outer,far)/55);
+  }
+  path.reverse(); // anchor to target on either side of the photo
+  const baseline=path.map((p,i)=>{
+    const t=i/steps;
+    return {x:xAt(i,radius)+4*t*(1-t)*bend,y:p.y};
+  });
+  const tolerance=Math.max(1.5,height*.005);
+  let estimated=false;
+  // Each excursion must earn its two flanks independently. A bright glaze edge
+  // on just one flank cannot justify introducing a notch near the foot.
+  for(let i=1;i<steps;){
+    const delta=path[i].x-baseline[i].x;
+    if(Math.abs(delta)<tolerance){i++;continue;}
+    const start=i;
+    let peak=i;
+    while(i<steps && (path[i].x-baseline[i].x)*Math.sign(delta)>=tolerance){
+      if(Math.abs(path[i].x-baseline[i].x)>Math.abs(path[peak].x-baseline[peak].x)) peak=i;
+      i++;
+    }
+    const flankSupported=(lo:number,hi:number)=>{
+      let votes=0;
+      for(let j=lo;j<=hi;j++){
+        const p=path[j],far=colour(image,xAt(j,radius)+outward*(radius+5),p.y);
+        const evidence=support(p.x,p.y,far);
+        if(evidence>.18 && evidence>support(baseline[j].x,p.y,far)+.08) votes++;
+      }
+      return hi-lo>=1 && votes/(hi-lo+1)>=.6;
+    };
+    if(!flankSupported(start,peak)||!flankSupported(peak,i-1)){
+      for(let j=start;j<i;j++) path[j]=baseline[j];
+      estimated=true;
+    }
+  }
+  let backed=0;
+  path.forEach((p,i)=>{
+    if(support(p.x,p.y,colour(image,xAt(i,radius)+outward*(radius+5),p.y))>.18) backed++;
+  });
+  const weak=backed/path.length<.35;
+  const selected=weak?baseline:path;
+  if(!isEnd) selected.reverse();
+  const fit=assessProfile(selected);
   const patch=fit.points.map(p=>[Math.max(0,Math.min(image.width-1,p.x)),p.y]);
   patch[isEnd?0:patch.length-1]=anchor;
   patch[isEnd?patch.length-1:0]=target;
   const keep=ordered.slice(0,join);
-  const retained=sections.flatMap(s=>{
-    const from=isEnd?s.from:Math.max(s.from,anchor[1]);
-    const to=isEnd?Math.min(s.to,anchor[1]):s.to;
-    if(to<=from) return [];
-    const scale=((to-from)/(s.to-s.from))**2;
-    return [{...s,from,to,bend:s.bend*scale,arc:s.arc*scale}];
-  });
+  const retained=clipSections(sections,anchor[1],isEnd);
+  const parts:Section[]=fit.sections.map(s=>({...s,estimated:estimated||weak}));
   return {points:isEnd?keep.concat(patch):patch.concat(keep.reverse()),
-    sections:isEnd?retained.concat(fit.sections):fit.sections.concat(retained)};
+    sections:isEnd?retained.concat(parts):parts.concat(retained)};
 }

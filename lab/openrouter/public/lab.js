@@ -27,6 +27,7 @@ function redrawProfile() {
 function guide() {
   byId('guide').textContent = placing ? (placing==='start'?'Tippe im Foto auf den gewünschten Start am Gefäßrand.':'Tippe im Foto auf das gewünschte Ende am Fuß.') : editing ? 'Blau markiert den gewählten Abschnitt.' :
     accepted ? 'Arbeitskante für diese Probe bestätigt.' :
+    sections().some(s=>s.estimated) ? 'Blau gestrichelt zeigt den ergänzten Verlauf zum gesetzten Punkt.' :
     sections().some(s=>s.ambiguous) ? 'Im blau markierten Abschnitt passen Gerade und Bogen ähnlich gut.' :
     'Grün zeigt die vorgeschlagene Arbeitskante.';
 }
@@ -58,7 +59,7 @@ function paint() {
   line(points,'#008875');
   if (!accepted) {
     sections().forEach((part,i)=>{
-      if (editing ? i===Number(byId('section').value) : part.ambiguous) {
+      if (editing ? i===Number(byId('section').value) : (part.ambiguous || part.estimated)) {
         line(points.filter(p=>p[1]>=part.from && p[1]<=part.to),'#3765ad',!editing);
       }
     });
