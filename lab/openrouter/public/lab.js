@@ -6,9 +6,34 @@ const ctx = canvas.getContext('2d');
 const status = byId('status');
 let photo, points = [], proposals = [], edges = null, side = "right", loading = false;
 let imageRequest = 0;
+let editing = false, accepted = false, bends = [];
+let originals = [];
+const sections = () => edges?.[side].sections ?? [];
+function closeEditor() {
+  editing=false; byId('editor').hidden=true;
+}
+function redrawProfile() {
+  let index=0;
+  points=edges[side].points.map(([x,y])=>{
+    const parts=sections();
+    if (!parts.length) return [x,y];
+    while(index+1<parts.length && y>parts[index].to) index++;
+    const part=parts[index];
+    const t=Math.max(0,Math.min(1,(y-part.from)/(part.to-part.from)));
+    return [Math.max(0,Math.min(canvas.width,x+4*t*(1-t)*(bends[index]-part.bend))),y];
+  });
+}
+function guide() {
+  byId('guide').textContent = editing ? 'Blau markiert den gewählten Abschnitt.' :
+    accepted ? 'Arbeitskante für diese Probe bestätigt.' :
+    sections().some(s=>s.ambiguous) ? 'Im blau markierten Abschnitt passen Gerade und Bogen ähnlich gut.' :
+    'Grün zeigt die vorgeschlagene Arbeitskante.';
+}
 
 function controls() {
-  byId('run').disabled = loading || !photo || points.length < 2 || !byId('key').value.trim();
+  byId('expert').disabled = loading || !sections().length || editing || byId('controls').disabled;
+  byId('accept').disabled = loading || !points.length || editing || accepted || byId('controls').disabled;
+  byId('run').disabled = editing || loading || !photo || points.length < 2 || !byId('key').value.trim();
   byId('side').disabled = loading || !edges;
   byId('overlay').disabled = !proposals.length;
 }
@@ -27,6 +52,13 @@ function paint(showSuggestions = true) {
   if (!photo) return;
   ctx.drawImage(photo,0,0,canvas.width,canvas.height);
   line(points,'#008875');
+  if (showSuggestions && !accepted) {
+    sections().forEach((part,i)=>{
+      if (editing ? i===Number(byId('section').value) : part.ambiguous) {
+        line(points.filter(p=>p[1]>=part.from && p[1]<=part.to),'#3765ad',!editing);
+      }
+    });
+  }
   if (points.length === 1) {
     ctx.fillStyle = '#008875'; ctx.beginPath(); ctx.arc(...points[0],4,0,2*Math.PI); ctx.fill();
   }
@@ -39,7 +71,7 @@ function resetResult() {
 }
 async function load(url) {
   const request = ++imageRequest;
-  loading = true; edges = null; photo = null; points = []; ctx.clearRect(0,0,canvas.width,canvas.height); resetResult();
+  closeEditor(); accepted=false; loading = true; edges = null; photo = null; points = []; ctx.clearRect(0,0,canvas.width,canvas.height); resetResult();
   try {
     const img = new Image(); img.src = url; await img.decode();
     if (request !== imageRequest) return;
@@ -57,10 +89,35 @@ byId('upload').onchange = async event => {
   try { await load(url); } finally { URL.revokeObjectURL(url); }
 };
 function selectSide() {
-  points = edges[side];
-  byId('guide').textContent = 'Grün zeigt die erkannte Arbeitskante. Tippe ins Gefäß, um die Erkennung dort neu zu starten.';
-  resetResult();
+  closeEditor(); accepted=false;
+  bends = edges[side].edits?.slice() ?? sections().map(part=>part.bend);
+  redrawProfile(); guide(); resetResult();
 }
+function selectSection() {
+  const index=Number(byId('section').value);
+  const part=sections()[index];
+  const extent=Math.max(4,(part.to-part.from)*0.4,Math.abs(part.arc),Math.abs(bends[index]));
+  const slider=byId('bend');
+  slider.min=-extent; slider.max=extent; slider.value=bends[index]; paint();
+}
+byId('expert').onclick=()=>{
+  editing=true; accepted=false; originals=bends.slice();
+  const select=byId('section'); select.replaceChildren();
+  sections().forEach((s,i)=>select.add(new Option('Abschnitt '+(i+1)+' · '+(s.bend?'Bogen':'Gerade'),String(i))));
+  select.selectedIndex=Math.max(0,sections().findIndex(s=>s.ambiguous));
+  byId('editor').hidden=false; selectSection(); guide(); resetResult();
+};
+byId('section').onchange=selectSection;
+function setBend(value) {
+  bends[Number(byId('section').value)]=value;
+  byId('bend').value=value; redrawProfile(); paint();
+}
+byId('bend').oninput=e=>setBend(Number(e.target.value));
+byId('straight').onclick=()=>setBend(0);
+byId('auto').onclick=()=>setBend(sections()[Number(byId('section').value)].bend);
+byId('cancel').onclick=()=>{bends=originals; redrawProfile(); closeEditor(); guide(); resetResult();};
+byId('apply').onclick=()=>{edges[side].edits=bends.slice(); closeEditor(); guide(); resetResult();};
+byId('accept').onclick=()=>{accepted=true; guide(); controls(); paint();};
 async function recognize(request, seed) {
   loading = true; points = []; edges = null; resetResult();
   byId('guide').textContent = 'Gefäßkontur wird erkannt …';
@@ -71,7 +128,7 @@ async function recognize(request, seed) {
   try {
     const found = await detect(raster,seed);
     if(request !== imageRequest) return;
-    if(found[found.side].length < 3) throw new Error('Keine durchgehende Gefäßkante gefunden.');
+    if(found[found.side].points.length < 3) throw new Error('Keine durchgehende Gefäßkante gefunden.');
     edges = found; side = found.side; selectSide();
   } catch(error) {
     if(request === imageRequest) {
@@ -81,7 +138,7 @@ async function recognize(request, seed) {
   } finally { if(request === imageRequest) { loading=false; controls(); } }
 }
 canvas.onclick = e => {
-  if (!photo || loading || byId('controls').disabled) return;
+  if (!photo || loading || editing || byId('controls').disabled) return;
   const box=canvas.getBoundingClientRect();
   recognize(++imageRequest,{x:(e.clientX-box.left)*canvas.width/box.width,y:(e.clientY-box.top)*canvas.height/box.height});
 };
@@ -93,7 +150,9 @@ byId('run').onclick = async () => {
   if (byId('run').disabled || byId('controls').disabled) return;
   byId('controls').disabled = true;
   resetResult(); byId('cost').textContent=''; status.textContent='Modell prüft die Kante …';
+  paint(false);
   const image = canvas.toDataURL('image/jpeg',0.85);
+  paint();
   try {
     const response = await fetch('/api/check', {
       method:'POST', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(100000),

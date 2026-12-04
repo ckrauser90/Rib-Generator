@@ -1,7 +1,7 @@
 import { median, type Point } from "../../lib/contour-base";
 import { interpolateX } from "../../lib/edge-edit";
 
-type Section = { start: number; end: number; bend: number };
+type Section = { start: number; end: number; bend: number; arc: number; ambiguous: boolean };
 
 /** Estimate the local wall at the middle of a window. A majority of samples
  * from the intact sloping wall outweighs a short run along a finger. */
@@ -45,11 +45,11 @@ function correctOutwardSteps(samples: number[], opposite: OppositeWall, top: num
 
 /** Fit continuous lines and quadratic arcs at the scale of the whole vessel.
  * A notch is a shared endpoint where the fitted flanks change direction. */
-export function recognizeProfile(points: Point[], opposite?: OppositeWall): Point[] {
-  if (points.length < 8) return points;
+export function assessProfile(points: Point[], opposite?: OppositeWall) {
+  if (points.length < 8) return {points, sections: []};
   const top = points[0].y;
   const height = points[points.length - 1].y - top;
-  if (height <= 0) return points;
+  if (height <= 0) return {points, sections: []};
 
   // Equal spacing makes costs independent of camera resolution and bounds the search.
   const count = Math.min(points.length, 129);
@@ -92,7 +92,12 @@ export function recognizeProfile(points: Point[], opposite?: OppositeWall): Poin
       const total = cost[start] + 16*tolerance*tolerance + squared + (curved ? bendCost-improvement : 0);
       if (total < cost[end]) {
         cost[end] = total;
-        previous[end] = {start,end,bend:curved ? projection/basisNorm : 0};
+        const arc = projection / basisNorm;
+        // The penalized line and arc scores differ by improvement - bendCost.
+        // Flag only close scores with a visibly different midpoint.
+        const ambiguous = Math.abs(improvement - bendCost) < 6*tolerance*tolerance
+          && Math.abs(arc) > 1.25*tolerance;
+        previous[end] = {start,end,bend:curved ? arc : 0,arc,ambiguous};
       }
     }
   }
@@ -100,11 +105,19 @@ export function recognizeProfile(points: Point[], opposite?: OppositeWall): Poin
   for (let end=count-1; end>0; end=previous[end].start) sections.push(previous[end]);
   sections.reverse();
   let active = 0;
-  return points.map(({y}) => {
+  const fitted = points.map(({y}) => {
     const row = (y-top)/step;
     while (active+1 < sections.length && row > sections[active].end) active++;
     const {start,end,bend} = sections[active];
     const t = Math.max(0,Math.min(1,(row-start)/(end-start)));
     return {y,x:x[start]+t*(x[end]-x[start])+4*t*(1-t)*bend};
   });
+  return {points:fitted, sections:sections.map(section=>({
+    from:top+step*section.start, to:top+step*section.end,
+    ambiguous:section.ambiguous, bend:section.bend, arc:section.arc,
+  }))};
+}
+
+export function recognizeProfile(points: Point[], opposite?: OppositeWall): Point[] {
+  return assessProfile(points, opposite).points;
 }

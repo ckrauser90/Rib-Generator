@@ -33,3 +33,12 @@ test("uses the opposite wall to remove two finger steps on a tapered cup", () =>
     expect(Math.abs(ridge[110].x-reference(110))).toBeGreaterThan(3);
   }
 });
+
+test("only flags a materially different arc near the line / arc decision",async()=>{
+  const {assessProfile}=await import("../../lab/openrouter/shape-profile");
+  const arc=(bend:number)=>Array.from({length:8},(_,i)=>({y:i*5,x:30+bend*4*(i/7)*(1-i/7)}));
+  for (const [bend,uncertain] of [[0,false],[1,true],[6,false]] as const) {
+    const result=assessProfile(arc(bend));
+    expect(result.sections.some(s=>s.ambiguous)).toBe(uncertain);
+  }
+});

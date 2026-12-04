@@ -4,9 +4,15 @@
 <title>KI-Konturtest · Rib-Generator</title>
 <link rel="stylesheet" href="lab.css"><script type="module" src="lab.js"></script>
 <main><header>Rib-Generator · Versuch</header><h1>Arbeitskante prüfen</h1>
-<p>Kann ein Bildmodell kleine Huckel von der gewollten Gefäßform unterscheiden?</p>
+
 <div class="columns"><section><canvas aria-label="Foto mit eingezeichneter Arbeitskante"></canvas>
 <p id="guide">Konturerkennung wird geladen …</p>
+<button id="accept" disabled>Passt, weiter</button> <button id="expert" disabled>Im Profi-Modus anpassen</button>
+<fieldset id="editor" hidden><legend>Abschnitt anpassen</legend>
+<label>Abschnitt <select id="section"></select></label>
+<label>Wölbung nach links oder rechts <input type="range" id="bend" step="0.1"></label>
+<button id="straight">Gerade</button> <button id="auto">Automatischer Verlauf</button>
+<button id="apply">Übernehmen</button> <button id="cancel">Abbrechen</button></fieldset>
 <label><input id="overlay" type="checkbox" checked disabled> KI-Vorschlag einblenden</label>
 </section><section><fieldset id="controls"><legend>Vergleich vorbereiten</legend>
 <label>Eigenes Foto <input id="upload" type="file" accept="image/*"></label>
