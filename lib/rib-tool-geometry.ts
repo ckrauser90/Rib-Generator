@@ -606,101 +606,26 @@ const getRibBevelSettings = (thicknessMm: number, bevelStrength = 68) => {
     1,
   );
 
-  // Calibrated against the user's "bubble" OBJ reference:
-  // a smaller flat center section, much more lateral roll-off and
-  // noticeably finer segment density than the old technical chamfer.
-  const flatProfile = {
-    coreDepthFactor: 0.98,
-    bevelSizeFactor: 0.16,
-    bevelThicknessFactor: 0.08,
-    bevelSegments: 4,
-    curveSegments: 28,
-  };
-  const bubbleReferenceProfile = {
-    coreDepthFactor: 0.7142857,
-    bevelSizeFactor: 0.8564524,
-    bevelThicknessFactor: 0.518369,
-    bevelSegments: 12,
-    curveSegments: 48,
-  };
-  const extraRoundProfile = {
-    coreDepthFactor: 0.58,
-    bevelSizeFactor: 1.02,
-    bevelThicknessFactor: 0.62,
-    bevelSegments: 16,
-    curveSegments: 64,
-  };
-
-  const profile =
-    strength <= referenceStrength
-      ? {
-          coreDepthFactor: lerp(
-            flatProfile.coreDepthFactor,
-            bubbleReferenceProfile.coreDepthFactor,
-            blendToReference,
-          ),
-          bevelSizeFactor: lerp(
-            flatProfile.bevelSizeFactor,
-            bubbleReferenceProfile.bevelSizeFactor,
-            blendToReference,
-          ),
-          bevelThicknessFactor: lerp(
-            flatProfile.bevelThicknessFactor,
-            bubbleReferenceProfile.bevelThicknessFactor,
-            blendToReference,
-          ),
-          bevelSegments: Math.round(
-            lerp(flatProfile.bevelSegments, bubbleReferenceProfile.bevelSegments, blendToReference),
-          ),
-          curveSegments: Math.round(
-            lerp(flatProfile.curveSegments, bubbleReferenceProfile.curveSegments, blendToReference),
-          ),
-        }
-      : {
-          coreDepthFactor: lerp(
-            bubbleReferenceProfile.coreDepthFactor,
-            extraRoundProfile.coreDepthFactor,
-            blendPastReference,
-          ),
-          bevelSizeFactor: lerp(
-            bubbleReferenceProfile.bevelSizeFactor,
-            extraRoundProfile.bevelSizeFactor,
-            blendPastReference,
-          ),
-          bevelThicknessFactor: lerp(
-            bubbleReferenceProfile.bevelThicknessFactor,
-            extraRoundProfile.bevelThicknessFactor,
-            blendPastReference,
-          ),
-          bevelSegments: Math.round(
-            lerp(
-              bubbleReferenceProfile.bevelSegments,
-              extraRoundProfile.bevelSegments,
-              blendPastReference,
-            ),
-          ),
-          curveSegments: Math.round(
-            lerp(
-              bubbleReferenceProfile.curveSegments,
-              extraRoundProfile.curveSegments,
-              blendPastReference,
-            ),
-          ),
-        };
-
-  const bevelSize = clamp(thicknessMm * profile.bevelSizeFactor, 0.35, 5.2);
-  const bevelThickness = clamp(thicknessMm * profile.bevelThicknessFactor, 0.2, 3.4);
-  const nominalCore = thicknessMm * profile.coreDepthFactor;
-  const depth = thicknessMm * nominalCore / (nominalCore + 2 * bevelThickness);
-
+  // Mid-plane sections of rib_test_bubble.obj: 7.3545 mm overall, 3.0002 mm
+  // central land, approximately 3.60 mm lateral run on each face.
+  const referenceRun = 3.60 / 7.3545;
+  const referenceRise = (7.3545 - 3.0002) / (2 * 7.3545);
+  const belowReference = strength <= referenceStrength;
+  const run = belowReference
+    ? lerp(0.16, referenceRun, blendToReference)
+    : lerp(referenceRun, 0.75, blendPastReference);
+  const rise = belowReference
+    ? lerp(0.07, referenceRise, blendToReference)
+    : lerp(referenceRise, 0.38, blendPastReference);
+  const bevelThickness = thicknessMm * rise;
   return {
     bevelEnabled: true,
-    bevelSize,
-    bevelThickness: (thicknessMm - depth) / 2,
-    bevelSegments: profile.bevelSegments,
-    curveSegments: profile.curveSegments,
+    bevelSize: thicknessMm * run,
+    bevelThickness,
+    bevelSegments: 1,
+    curveSegments: 48,
     steps: 1,
-    depth,
+    depth: thicknessMm - 2 * bevelThickness,
   } satisfies THREE.ExtrudeGeometryOptions;
 };
 

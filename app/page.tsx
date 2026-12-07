@@ -13,7 +13,6 @@ import {
 import { findFirstImageFile } from "./image-input-workflow";
 import { ManualContour } from "./components/ManualContour";
 import { Workshop } from "./components/Workshop";
-import { EdgeReview } from "./components/EdgeReview";
 import edgeStyles from "./components/edge-review.module.css";
 import type { EdgeStroke } from "../lib/edge-edit";
 import { DesktopRibbon } from "./components/DesktopRibbon";
@@ -56,8 +55,8 @@ import {
   type SegmenterKind,
 } from "./segmenter-choice";
 
-type SideEdits = { strokes: EdgeStroke[]; pins: number[] };
-const NO_EDITS: SideEdits = { strokes: [], pins: [] };
+type SideEdits = { strokes: EdgeStroke[] };
+const NO_EDITS: SideEdits = { strokes: [] };
 
 
 type AnchorSnapshot = {
@@ -125,11 +124,10 @@ export default function Home() {
   const [workProfileSide, setWorkProfileSide] = useState<WorkProfileSide>("right");
   const [photoEdge, setPhotoEdge] = useState<Point[]>([]);
   const [workshopOpen,setWorkshopOpen]=useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
   const [edits, setEdits] = useState<{ image: RasterSource | null; left: SideEdits; right: SideEdits }>({
     image: null, left: NO_EDITS, right: NO_EDITS,
   });
-  const { strokes, pins } = edits.image === sourceRaster ? edits[workProfileSide] : NO_EDITS;
+  const { strokes } = edits.image === sourceRaster ? edits[workProfileSide] : NO_EDITS;
   const changeEdits = (next: Partial<SideEdits>) => setEdits(previous => ({
     ...(previous.image === sourceRaster ? previous : { left: NO_EDITS, right: NO_EDITS }),
     image: sourceRaster, [workProfileSide]: { ...(previous.image === sourceRaster ? previous[workProfileSide] : NO_EDITS), ...next },
@@ -462,7 +460,7 @@ export default function Home() {
   });
 
   useEffect(() => {
-    if ((mode === "easy" && easyStep !== "foto") || workshopOpen || reviewOpen || manualDialogOpen) return;
+    if ((mode === "easy" && easyStep !== "foto") || workshopOpen || manualDialogOpen) return;
     const paste = (event: ClipboardEvent) => {
       const file = event.clipboardData && findFirstImageFile(event.clipboardData.files);
       if (!file) return;
@@ -471,7 +469,7 @@ export default function Home() {
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [mode, easyStep, workshopOpen, reviewOpen, manualDialogOpen, handleImageUpload]);
+  }, [mode, easyStep, workshopOpen, manualDialogOpen, handleImageUpload]);
 
   const desktopRibbonProps = buildDesktopRibbonProps({
     bevelStrength,
@@ -592,7 +590,6 @@ export default function Home() {
   // Neues Foto geladen: weiter zu Start/Ende, Seite wieder automatisch wählen.
   useEffect(() => {
     if (!sourceRaster) return;
-    setReviewOpen(false);
     setManualDialogOpen(false);
     setEasyStep("kontur");
     setCorrectionMode(false);
@@ -679,16 +676,6 @@ export default function Home() {
         canUndo={strokes.length>0} onApply={stroke=>changeEdits({strokes:[...strokes,stroke]})}
         onUndo={()=>changeEdits({strokes:strokes.slice(0,-1)})} onClose={()=>setWorkshopOpen(false)}/>}
     </>}
-    <button className={edgeStyles.open} onClick={() => setReviewOpen(true)}>
-      {mode === "pro" ? "Linie verfeinern" : "Kontur von Hand verfeinern"}
-    </button>
-    {reviewOpen && <EdgeReview key={imageUrl + workProfileSide} url={imageUrl}
-      width={profileImageSize.width} height={profileImageSize.height} raw={workProfile} edge={photoEdge}
-      manualActive={manualActive} canUndo={strokes.length > 0}
-      pins={pins} onPins={pins => changeEdits({ pins })}
-      onApply={stroke => changeEdits({ strokes: [...strokes, stroke] })}
-      onUndo={() => changeEdits({ strokes: strokes.slice(0, -1) })} onReset={() => changeEdits(NO_EDITS)}
-      onClose={() => setReviewOpen(false)} />}
   </> : null;
 
   const applyManualContour = (profile: Point[], side: WorkProfileSide) => {

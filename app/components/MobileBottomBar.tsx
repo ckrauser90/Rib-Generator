@@ -240,7 +240,7 @@ export function MobileBottomBar({
               tipId="boost" openTipId={openTipId} onTipOpen={setOpenTipId} />
             <SliderControl
               label="3D-Fase" value={bevelStrength} min={0} max={100} step={1} defaultValue={68}
-              tooltip="Fügt eine abgerundete Fase an den 3D-Kanten hinzu."
+              tooltip="Bestimmt die Fase an Außenkante und Grifflöchern auf beiden Seiten des Ribs."
               disabled={!canFineTune} onChange={onBevelStrengthChange}
               tipId="bevel" openTipId={openTipId} onTipOpen={setOpenTipId} />
             <SliderControl

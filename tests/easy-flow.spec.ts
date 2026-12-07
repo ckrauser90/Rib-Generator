@@ -168,7 +168,7 @@ test("mobile anchor edits can be undone and reset without losing the measured he
   await expect(page.getByTestId("easy-height-confirmed")).toBeChecked();
 });
 
-test("photo edge edits survive mode switches and stay bound to the photo and side", async ({ page }) => {
+test("workshop edits survive mode switches and undo restores the exported STL", async ({ page }) => {
   await uploadAndWaitForContour(page);
   await page.getByTestId("easy-create-button").click();
   async function bytes() {
@@ -176,153 +176,22 @@ test("photo edge edits survive mode switches and stay bound to the photo and sid
     return readStl(download);
   }
   const automatic = await bytes();
-  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
+  const open = page.getByRole("button", {name:"Kante bearbeiten"});
+  await open.click();
   const dialog = page.getByRole("dialog");
-  const svg = page.getByTestId("edge-editor-image");
-  async function position(fraction: number) {
-    return svg.evaluate((node, fraction) => {
-      const curve = node.querySelector("polyline")!;
-      const point = curve.getPointAtLength(curve.getTotalLength() * fraction).matrixTransform(curve.getScreenCTM()!);
-      return { x: point.x, y: point.y };
-    }, fraction);
-  }
-  await page.getByRole("button", { name: "Optionen" }).click();
-  await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
-  await dialog.getByRole("button", { name: "Rille fixieren" }).click();
-  const pin = await position(.58);
-  await page.mouse.click(pin.x, pin.y);
-  await expect(svg.locator("circle")).toHaveCount(1);
-  await dialog.getByRole("button", { name: "Punkt ziehen" }).click();
-  const point = await position(.46);
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.down();
-  await page.mouse.move(point.x + 12, point.y);
-  await page.mouse.up();
-  await dialog.getByRole("button", { name: "Übernehmen" }).click();
-  await dialog.getByRole("button", { name: "Abschnitt nachzeichnen" }).click();
-  const trace = await position(.52);
-  await page.mouse.move(trace.x, trace.y);
-  await page.mouse.down();
-  await page.mouse.move(trace.x - 4, trace.y + 16, { steps: 6 });
-  await page.mouse.up();
-  await dialog.getByRole("button", { name: "Verwerfen" }).click();
-  await dialog.getByRole("button", { name: "Schließen" }).click();
-  const edited = await bytes();
-  expect(edited.equals(automatic)).toBe(false);
+  await dialog.getByRole("button", {name:"Gerade ziehen"}).click();
+  await dialog.getByRole("button", {name:"Breit",exact:true}).click();
+  await dialog.getByText("Profi-Modus", {exact:true}).click();
+  await dialog.getByRole("slider", {name:/Tiefe/}).press("ArrowRight");
+  await dialog.getByRole("button", {name:"Übernehmen"}).click();
+  await dialog.getByRole("button", {name:"Schließen"}).click();
+  expect((await bytes()).equals(automatic)).toBe(false);
   await page.getByTestId("easy-pro-link").click();
-  await page.getByRole("button", { name: "Linie verfeinern" }).click();
-  await dialog.getByRole("button", { name: "Rückgängig" }).click();
-  await dialog.getByRole("button", { name: "Schließen" }).click();
+  await open.click();
+  await dialog.getByRole("button", {name:"Zurücknehmen"}).click();
+  await dialog.getByRole("button", {name:"Schließen"}).click();
   await page.getByTestId("easy-mode-button").click();
   expect((await bytes()).equals(automatic)).toBe(true);
-});
-
-test.describe("touch correction", () => {
-  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
-
-  test("offset cursor reaches both ends and saves the selected distance", async ({page}) => {
-    await uploadAndWaitForContour(page);
-    const open = page.getByRole("button", {name: "Kontur von Hand verfeinern"});
-    await open.click();
-    const surface = page.getByLabel("Zeichenfläche");
-    const touch = await page.context().newCDPSession(page);
-    for (const offset of [112, 176]) {
-      if (offset === 176) {
-        await page.getByRole("button", {name:"Optionen"}).click();
-        await page.getByLabel("Daumenversatz").fill("176");
-        await page.getByRole("button", {name:"Optionen"}).click();
-      }
-      const ends = await surface.locator("circle").evaluateAll(nodes => nodes.map(node => {
-        const rect = node.getBoundingClientRect();
-        return {x:rect.x+rect.width/2,y:rect.y+rect.height/2};
-      }));
-      const bounds = await surface.boundingBox();
-      expect(ends[1].y+offset).toBeLessThan(bounds!.y+bounds!.height);
-      await touch.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:ends[0].x,y:ends[0].y+offset}]});
-      const cursor = page.getByTestId("drawing-cursor");
-      await expect(cursor).toBeVisible();
-      const box = await cursor.boundingBox();
-      expect(Math.abs(box!.y+box!.height/2-ends[0].y)).toBeLessThan(1.5);
-      await touch.send("Input.dispatchTouchEvent",{type:"touchMove",touchPoints:[{x:ends[1].x,y:ends[1].y+offset}]});
-      await touch.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
-      await expect(page.getByRole("button",{name:"Übernehmen"})).toBeEnabled();
-    }
-    await page.getByRole("button",{name:"Vergleichen"}).click();
-    await expect(surface.locator("[stroke-dasharray]")).toHaveCount(1);
-    await page.getByRole("button",{name:"Übernehmen"}).click();
-    await open.click();
-    await page.getByRole("button",{name:"Optionen"}).click();
-    await expect(page.getByLabel("Daumenversatz")).toHaveValue("176");
-  });
-
-  test("accept a redrawn section and isolate it by side and photo", async ({ page }) => {
-    await uploadAndWaitForContour(page);
-    await page.getByTestId("easy-create-button").click();
-    await page.getByTestId("easy-pro-link").click();
-    const open = page.getByRole("button", { name: "Linie verfeinern" });
-    await open.click();
-    const dialog = page.getByRole("dialog");
-    await page.getByRole("button", { name: "Optionen" }).click();
-    await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
-    await dialog.getByLabel("Zoom").fill("3");
-    await dialog.getByRole("button", { name: "Abschnitt nachzeichnen" }).tap();
-    const svg = page.getByTestId("edge-editor-image");
-    const line = svg.locator("polyline");
-    const initial = await line.getAttribute("points");
-    const point = await svg.evaluate(node => {
-      const curve = node.querySelector("polyline")!;
-      const box = (node as SVGSVGElement).viewBox.baseVal;
-      const y = box.y + box.height / 2;
-      const samples = Array.from(curve.points);
-      const nearest = samples.reduce((a, b) => Math.abs(a.y - y) < Math.abs(b.y - y) ? a : b);
-      const p = nearest.matrixTransform(curve.getScreenCTM()!);
-      return { x: p.x, y: p.y };
-    });
-    const touch = await page.context().newCDPSession(page);
-    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x + 30, y: point.y }] });
-    const loupe = dialog.locator('svg[aria-hidden="true"]');
-    await expect(loupe.locator("circle")).toBeVisible();
-    await expect(loupe.locator("path")).toBeVisible();
-    for (let i = 1; i <= 5; i++) {
-      await touch.send("Input.dispatchTouchEvent", {
-        type: "touchMove", touchPoints: [{ x: point.x + 30 + i, y: point.y + i * 8 }],
-      });
-    }
-    await expect(dialog.locator('svg[aria-hidden="true"]')).toBeVisible();
-    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-    await dialog.getByRole("button", { name: "Vor Änderung" }).tap();
-    await expect(line).toHaveAttribute("points", initial!);
-    await dialog.getByRole("button", { name: "Arbeitskante", exact: true }).tap();
-    await expect(line).not.toHaveAttribute("points", initial!);
-    await dialog.getByRole("button", { name: "Übernehmen" }).tap();
-    await dialog.getByRole("button", { name: "Schließen" }).tap();
-
-    const left = page.getByTestId("side-left-button"), right = page.getByTestId("side-right-button");
-    const firstLeft = await left.getAttribute("aria-pressed");
-    const other = firstLeft === "true" ? right : left;
-    const original = firstLeft === "true" ? left : right;
-    await other.dispatchEvent("click");
-    await open.click();
-    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeDisabled();
-    await dialog.getByRole("button", { name: "Schließen" }).tap();
-    await original.dispatchEvent("click");
-    await open.click();
-    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeEnabled();
-    await dialog.getByRole("button", { name: "Schließen" }).tap();
-    await page.getByTestId("easy-mode-button").dispatchEvent("click");
-    const [download] = await Promise.all([
-      page.waitForEvent("download"), page.getByTestId("easy-download-button").click(),
-    ]);
-    expect(inspectBinaryStl(await readStl(download)).dimensions[1]).toBeCloseTo(4.2, 2);
-    await page.getByRole("button", { name: "Neues Foto" }).click();
-    await page.getByTestId("easy-upload-input").setInputFiles(fixturePath);
-    await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
-    await page.getByTestId("easy-height-confirmed").check();
-    await page.getByTestId("easy-create-button").click();
-    await page.getByTestId("easy-pro-link").click();
-    await open.click();
-    await expect(dialog.getByRole("button", { name: "Rückgängig" })).toBeDisabled();
-  });
 });
 
 test("the native gallery picker decodes an iPhone HEIC and recovers from an unreadable file", async ({ page }) => {
@@ -347,7 +216,7 @@ test("photo paste, narrow dimensions and optional bores reach the downloadable S
     document.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
   });
   await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur erkannt");
-  await expect(page.getByRole("button", { name: "Kontur von Hand verfeinern" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Kante bearbeiten" })).toBeVisible();
   await page.getByTestId("easy-height-confirmed").check();
   await page.getByTestId("easy-create-button").click();
   const width = page.getByLabel("Gewünschte Breite");
@@ -394,10 +263,8 @@ test("a contour can be set and exported while the model is unavailable", async (
   await page.getByLabel("Gefäßseite").selectOption("left");
   await page.getByRole("button", { name: "Kontur übernehmen" }).click();
   await expect(page.getByTestId("easy-contour-status")).toHaveText("Kontur von Hand gesetzt");
-  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
-  await page.getByRole("button", { name: "Optionen" }).click();
-  await page.getByRole("button", { name: "Detailwerkzeuge" }).click();
-  await expect(page.getByRole("button", { name: "Abschnitt nachzeichnen" })).toBeVisible();
+  await page.getByRole("button", { name: "Kante bearbeiten" }).click();
+  await expect(page.getByRole("button", {name:"Wölbung betonen"})).toBeVisible();
   await page.getByRole("button", { name: "Schließen" }).click();
   await page.getByTestId("easy-height-confirmed").check();
   await page.getByTestId("easy-create-button").click();
@@ -405,18 +272,14 @@ test("a contour can be set and exported while the model is unavailable", async (
   expect(inspectBinaryStl(await readStl(file)).dimensions[2]).toBeCloseTo(120 / .88, 1);
 });
 
-test("set a straight section at the anchor step and export it", async ({ page }) => {
+test("adjust a section at the anchor step and export it", async ({ page }) => {
   await uploadAndWaitForContour(page);
-  await page.getByRole("button", { name: "Kontur von Hand verfeinern" }).click();
-  await page.getByRole("button", { name: "Gerade setzen" }).click();
-  const surface = page.getByLabel("Zeichenfläche");
-  const points = await surface.locator("polyline").evaluate(line => [0.2, 0.75].map(t => {
-    const curve = line as SVGPolylineElement;
-    const p = curve.getPointAtLength(curve.getTotalLength() * t).matrixTransform(curve.getScreenCTM()!);
-    return { x: p.x + 5, y: p.y };
-  }));
-  for (const point of points) await page.mouse.click(point.x, point.y);
+  await page.getByRole("button", { name: "Kante bearbeiten" }).click();
+  await page.getByRole("button", { name: "Gerade ziehen" }).click();
+  await page.getByRole("dialog").getByText("Profi-Modus", {exact:true}).click();
+  await page.getByRole("slider", {name:/Tiefe/}).press("ArrowRight");
   await page.getByRole("button", { name: "Übernehmen" }).click();
+  await page.getByRole("button", { name: "Schließen" }).click();
   await expect(page.getByTestId("easy-flow")).toHaveAttribute("data-step", "kontur");
   await page.getByTestId("easy-create-button").click();
   const [file] = await Promise.all([page.waitForEvent("download"), page.getByTestId("easy-download-button").click()]);
