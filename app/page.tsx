@@ -12,6 +12,7 @@ import {
 } from "./anchor-edit-workflow";
 import { findFirstImageFile } from "./image-input-workflow";
 import { ManualContour } from "./components/ManualContour";
+import { Workshop } from "./components/Workshop";
 import { EdgeReview } from "./components/EdgeReview";
 import edgeStyles from "./components/edge-review.module.css";
 import type { EdgeStroke } from "../lib/edge-edit";
@@ -123,6 +124,7 @@ export default function Home() {
   const [toolAutoWidened, setToolAutoWidened] = useState(false);
   const [workProfileSide, setWorkProfileSide] = useState<WorkProfileSide>("right");
   const [photoEdge, setPhotoEdge] = useState<Point[]>([]);
+  const [workshopOpen,setWorkshopOpen]=useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [edits, setEdits] = useState<{ image: RasterSource | null; left: SideEdits; right: SideEdits }>({
     image: null, left: NO_EDITS, right: NO_EDITS,
@@ -460,7 +462,7 @@ export default function Home() {
   });
 
   useEffect(() => {
-    if ((mode === "easy" && easyStep !== "foto") || reviewOpen || manualDialogOpen) return;
+    if ((mode === "easy" && easyStep !== "foto") || workshopOpen || reviewOpen || manualDialogOpen) return;
     const paste = (event: ClipboardEvent) => {
       const file = event.clipboardData && findFirstImageFile(event.clipboardData.files);
       if (!file) return;
@@ -469,7 +471,7 @@ export default function Home() {
     };
     document.addEventListener("paste", paste);
     return () => document.removeEventListener("paste", paste);
-  }, [mode, easyStep, reviewOpen, manualDialogOpen, handleImageUpload]);
+  }, [mode, easyStep, workshopOpen, reviewOpen, manualDialogOpen, handleImageUpload]);
 
   const desktopRibbonProps = buildDesktopRibbonProps({
     bevelStrength,
@@ -670,6 +672,13 @@ export default function Home() {
   };
 
   const review = imageUrl && profileImageSize && photoEdge.length > 1 && !segmenting ? <>
+    {toolProfile.length===photoEdge.length && toolOutline.length>2 && <>
+      <button className={edgeStyles.open} onClick={()=>setWorkshopOpen(true)}>Kante bearbeiten</button>
+      {workshopOpen && <Workshop key={imageUrl+workProfileSide} profile={toolProfile} outline={toolOutline}
+        holes={toolHoles} photo={photoEdge} side={workProfileSide} angle={horizontalCorrectionDeg}
+        canUndo={strokes.length>0} onApply={stroke=>changeEdits({strokes:[...strokes,stroke]})}
+        onUndo={()=>changeEdits({strokes:strokes.slice(0,-1)})} onClose={()=>setWorkshopOpen(false)}/>}
+    </>}
     <button className={edgeStyles.open} onClick={() => setReviewOpen(true)}>
       {mode === "pro" ? "Linie verfeinern" : "Kontur von Hand verfeinern"}
     </button>
