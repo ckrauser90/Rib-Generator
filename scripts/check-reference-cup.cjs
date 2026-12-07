@@ -23,19 +23,10 @@ async function measure(page) {
   const folder = process.argv[3] ?? 'test-results/reference-cup';
   const automatic = await measureDownload(page, folder);
   await field('easy-pro-link').click();
-  await page.getByRole('button', { name: 'Linie verfeinern' }).click();
+  await page.getByRole('button', { name: 'Kante bearbeiten' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: 'Optionen' }).click();
-  await dialog.getByRole('button', { name: 'Detailwerkzeuge' }).click();
-  const svg = dialog.getByTestId('edge-editor-image');
-  const point = await svg.locator('polyline').evaluate(curve => {
-    const p = curve.getPointAtLength(curve.getTotalLength() * 0.45).matrixTransform(curve.getScreenCTM());
-    return { x: p.x, y: p.y };
-  });
-  await page.mouse.move(point.x, point.y);
-  await page.mouse.down();
-  await page.mouse.move(point.x - 6, point.y, { steps: 4 });
-  await page.mouse.up();
+  await dialog.getByRole('button', { name: 'Gerade ziehen' }).click();
+  await dialog.getByRole('button', { name: 'Breit', exact: true }).click();
   await dialog.getByRole('button', { name: 'Übernehmen' }).click();
   await dialog.getByRole('button', { name: 'Schließen' }).click();
   await field('easy-mode-button').click();

@@ -139,3 +139,32 @@ test("both grip bores pass through the preview and STL only when enabled", () =>
   }
   material.dispose();
 });
+
+test("standard bevel matches the Bubble reference section at the rim and grip bore", () => {
+  const outline = [{x:0,y:0},{x:60,y:0},{x:60,y:80},{x:0,y:80}];
+  for (const thickness of [4.2, 7.3545]) {
+    const mesh = createRibExtrudeGeometry(outline, [{center:{x:30,y:40},radius:6}], thickness);
+    try {
+      const positions = mesh.getAttribute("position");
+      const rings = new Map<number, {rim:number; bore:number}>();
+      for(let i=0;i<positions.count;i++){
+        const z=positions.getZ(i), x=positions.getX(i), y=positions.getY(i);
+        const ring=rings.get(z) ?? {rim:Infinity,bore:Infinity};
+        ring.rim=Math.min(ring.rim,x);
+        ring.bore=Math.min(ring.bore,Math.hypot(x-30,y+40));
+        rings.set(z,ring);
+      }
+      const levels=[...rings.keys()].sort((a,b)=>a-b);
+      expect(levels).toHaveLength(4);
+      const [lower,inner0,inner1,upper]=levels;
+      expect(upper-lower).toBeCloseTo(thickness,4);
+      expect(inner1-inner0).toBeCloseTo(thickness*3.0002/7.3545,4);
+      for(const z of [lower,upper]){
+        const face=rings.get(z)!;
+        expect(face.rim).toBeCloseTo(3.60*thickness/7.3545,2);
+        // Polygonal bore: the radial offset differs slightly from the normal offset.
+        expect(Math.abs(face.bore-6-face.rim)).toBeLessThan(.02);
+      }
+    } finally { mesh.dispose(); }
+  }
+});
